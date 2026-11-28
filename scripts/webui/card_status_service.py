@@ -240,6 +240,7 @@ def complete_render_job(
     *,
     job_id: str,
     render_image: str,
+    seed: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Commit a rendered image only when this job still owns the card."""
 
@@ -308,6 +309,11 @@ def complete_render_job(
         card.pop("render_error", None)
         render_cfg["queue_job_id"] = expected
         render_cfg["queue_state"] = "completed"
+        if seed is not None and str(seed).strip():
+            try:
+                render_cfg["queue_seed"] = int(str(seed).strip())
+            except (TypeError, ValueError):
+                pass
         card.setdefault("history", []).append(
             {
                 "timestamp": _now_iso(),
@@ -423,6 +429,7 @@ def _main() -> int:
     complete.add_argument("--card", required=True)
     complete.add_argument("--job-id", required=True)
     complete.add_argument("--image", required=True)
+    complete.add_argument("--seed", default=None)
     args = parser.parse_args()
 
     try:
@@ -430,6 +437,7 @@ def _main() -> int:
             args.card,
             job_id=args.job_id,
             render_image=args.image,
+            seed=args.seed,
         )
     except (CardStatusError, OSError, ValueError) as exc:
         print(json.dumps({"ok": False, "status": "error", "error": str(exc)}, ensure_ascii=False))

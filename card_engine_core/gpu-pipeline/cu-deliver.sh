@@ -88,7 +88,7 @@ release_gpu_lock() {
 }
 trap release_gpu_lock EXIT
 
-# ── 0. 检查 meta 文件 ──
+# ── 1. 检查 meta 文件 ──
 if [ -z "$META_FILE" ]; then
     echo "❌ META_FILE env not set" >&2
     exit 1
@@ -98,12 +98,12 @@ if [ -z "$JOB_ID" ] || [ -z "$LEASE_TOKEN" ]; then
     exit 1
 fi
 
-# ── 0.5 读取投递位置选项配置 ──
+# ── 2. 读取投递位置选项配置 ──
 DELIVERY_TELEGRAM=$(python3 -c "import json; print('1' if json.load(open('${CONFIG_FILE}')).get('delivery_telegram', True) else '0')")
 DELIVERY_WEBUI=$(python3 -c "import json; print('1' if json.load(open('${CONFIG_FILE}')).get('delivery_webui', True) else '0')")
 echo "📤 Delivery Options: Telegram=$DELIVERY_TELEGRAM, WebUI=$DELIVERY_WEBUI"
 
-# ── 1. 读 done.json ──
+# ── 3. 读 done.json ──
 if [ ! -f "$DONE_FILE" ]; then
     echo "❌ $DONE_FILE not found" >&2
     exit 1
@@ -117,7 +117,21 @@ echo "📦 File: $FILE"
 echo "🎲 Seed: $SEED"
 echo "⏱️  Elapsed: ${ELAPSED}分钟"
 
-# ── 1.5 重命名为中文标题 + 搬运到归档目录（本地盘 → 外置卷） ──
+# ── 4. 分镜锁脸后处理（读取 config.json 的 auto_face_lock，默认关闭；环境变量 CU_FACE_LOCK=1/0 可临时覆盖） ──
+FACE_LOCK_SCRIPT="${SCRIPT_DIR}/cu-face-lock.py"
+if [ -n "${CU_FACE_LOCK:-}" ]; then
+    AUTO_FACE_LOCK="$CU_FACE_LOCK"
+else
+    AUTO_FACE_LOCK=$(python3 -c "import json; print('1' if json.load(open('${CONFIG_FILE}')).get('auto_face_lock', False) else '0')" 2>/dev/null || echo "0")
+fi
+if [ "$AUTO_FACE_LOCK" = "1" ] && [ -n "${CARD_ID:-}" ] && [ -f "$FACE_LOCK_SCRIPT" ] && [ -f "$FILE" ]; then
+    FACE_LOCK_OUT=$(python3 "$FACE_LOCK_SCRIPT" --card "$CARD_ID" --image "$FILE" 2>/dev/null || true)
+    if [ -n "$FACE_LOCK_OUT" ]; then
+        echo "🪪 FaceLock: $FACE_LOCK_OUT"
+    fi
+fi
+
+# ── 5. 重命名为中文标题 + 搬运到归档目录（本地盘 → 外置卷） ──
 # Comfy 输出在本地盘；优先拷到 output_dir_archive。外置盘超时/失败时：
 # 在本地 output 完成同规则中文命名，继续 Telegram/WebUI 投递（绝不阻塞放锁）。
 ARCHIVE_DIR=$(python3 -c "import json, os; print(os.path.expanduser(json.load(open('${CONFIG_FILE}')).get('output_dir_archive', '')))" 2>/dev/null || echo "")
@@ -273,7 +287,7 @@ PY
     fi
 fi
 
-# ── 2. 获取 Bot Token ──
+# ── 6. 获取 Bot Token ──
 # 优先级：config.json 的 telegram_bot_token → 环境变量 TELEGRAM_BOT_TOKEN
 # （api_queue.py 的 _telegram_token_configured 保持同一顺序；不读 .bot_tokens）
 BOT_TOKEN=$(python3 -c "import json; print(str(json.load(open('${CONFIG_FILE}')).get('telegram_bot_token') or '').strip())" 2>/dev/null || echo "")
@@ -289,7 +303,7 @@ if ! printf '%s' "$BOT_TOKEN" | grep -Eq '^[0-9]+:[A-Za-z0-9_-]{20,}$'; then
     exit 1
 fi
 
-# ── 3. 组装 Caption(保留标题 + 引用 + Seed) ──
+# ── 7. 组装 Caption(保留标题 + 引用 + Seed) ──
 if [ -f "$META_FILE" ]; then
     CAPTION=$(python3 -c "
 import json, re
@@ -410,7 +424,7 @@ else
     REPLY_ID=""
 fi
 
-# ── 4. 发送 Telegram（最多重试 3 次，成功才继续队列） ──
+# ── 8. 发送 Telegram（最多重试 3 次，成功才继续队列） ──
 # 防重复：只有"请求确定没送到 Telegram"才重试；照片已完整上传后超时/断连
 # （回执丢失）则不重发，记为 delivered_uncertain（可能已送达）。
 RESP=''
@@ -524,7 +538,7 @@ else
     SEND_OK="1"
 fi
 
-# ── 6. 生成交付摘要工具 ──
+# ── 9. 生成交付摘要工具 ──
 write_delivery_summary() {
     local OUT_FILE="$1"
     local MODE="$2"
@@ -611,7 +625,7 @@ with open(os.environ['OUT_FILE'], 'w', encoding='utf-8') as f:
 PY
 }
 
-# ── 7. 发送成功/失败后的处理（默认失败不中断批量连抽） ──
+# ── 10. 发送成功/失败后的处理（默认失败不中断批量连抽） ──
 DELIVERY_STATUS="success"
 if [ "$ALREADY_DELIVERED" = "1" ]; then
     echo "ℹ️  已有交付记录，本次不重复写摘要"
@@ -668,7 +682,8 @@ if [ "${DELIVERY_WEBUI:-1}" = "1" ]; then
     STATUS_RESULT=$(python3 "$STATUS_SERVICE" complete \
         --card "$CARD_ID" \
         --job-id "$JOB_ID" \
-        --image "$FILE")
+        --image "$FILE" \
+        --seed "${SEED:-}")
     STATUS_RC=$?
     set -e
     if [ "$STATUS_RC" -eq 0 ]; then
@@ -686,7 +701,7 @@ echo "🧹 Cleaned meta + done"
 # 统一释放 GPU 锁，保证后续任务可继续
 release_gpu_lock
 
-# ── 8. 检查队列：自动续跑下一张；若队列空则延迟自动停 ComfyUI ──
+# ── 11. 检查队列：自动续跑下一张；若队列空则延迟自动停 ComfyUI ──
 # SCRIPT_DIR, CONFIG_FILE, WORKSPACE are already defined at the top
 
 # /draw_terminate 放过了本 job（已出图、只剩发送）。终止语义是"停当前任务，队列保留"，

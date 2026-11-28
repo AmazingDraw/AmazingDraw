@@ -2,22 +2,36 @@
 """
 cu-draw-card.py — GPU 渲染执行脚本
 ============================================
-职责：把已生成的最终 prompt / workflow 配置注入 ComfyUI，并等待结果落盘。
+职责：把已生成的最终 prompt 注入 ComfyUI 工作流并提交，轮询等待出图落盘，写出 DONE 标记文件。
 
 定位：
-- 这是 GPU 管线脚本，不参与 single / chain 的交互决策
-- 它运行在 `submit` 之后，通常由 `cu-worker.sh` 调用
+- GPU 管线脚本，不参与 single / chain 的交互决策
+- 运行在 `submit` 之后，由 `cu-worker.sh` 调用；交付（Telegram / 归档）由后续的 `cu-deliver.sh` 负责
 - 提示词组装、check、review、交互数字位都在 card-engine 层完成；这里不再重复那套逻辑
+
+单次执行流程：
+1. 读取 `~/.amazingdraw/config.json`，按 `--mode` 解析工作流配置（别名 → 工作流 ID）
+2. ComfyUI 未启动时调用 `comfyui-start.sh start` 自动拉起（最多等待 30s）
+3. `inject_and_submit`：读工作流 JSON → UI 格式转 API 格式 → 注入 prompt / LoRA / 负面词 / 种子 / 画幅 → POST `/prompt`
+4. `wait_for_result`：轮询 `/history/{pid}`，确认输出目录出现文件后写 DONE 标记（`DONE_FILE` 环境变量）
+5. 成功后冷却 30s 再返回（避免连续任务背靠背压满显存/温度）
 
 相关路径：
 - 工作流元数据：`~/.amazingdraw/config.json` → `workflows` / `default_workflow` / `workflows_aliases`（唯一真相源），以 `card-engine/config/workflows.json` 为只读基底
-- Comfy 图 JSON：`{comfyui_dir}/workflows/...`（由 config 里 workflow_path 指向）
+- Comfy 图 JSON：`{comfyui_dir}/workflows/...`（由 config 里 `workflow_path` 指向，支持占位符与相对路径）
 - 调用链：`card_cli_commands.py (cmd_submit) -> cu-submit.sh -> cu-worker.sh -> cu-draw-card.py -> cu-deliver.sh`
+- 运行日志：`/tmp/cu-card/cu-draw-card.log`（按天轮转，保留 30 份）；状态目录 `/tmp/cu-card/`
+
+cu-worker.sh 的实际传参：`--prompt-file`、`--lora`（可选）、`--width/--height`（可选）、`--mode`（可选）、`--seed`（可选），
+并通过环境变量 `DONE_FILE` 指定 DONE 标记路径。
+
+退出码：0 成功；1 配置/提交/ComfyUI 执行失败或超时；42 保存输出目录阶段被系统中断且重试耗尽（cu-worker.sh 据此分流）。
 
 常见用法（调试 / 直跑）：
 - `python3 cu-draw-card.py --prompt "..." --lora xxx`
-- `python3 cu-draw-card.py --prompt-file /tmp/p.txt --lora xxx`
-- `python3 cu-draw-card.py --prompt-file /tmp/p.txt --amateur`
+- `python3 cu-draw-card.py --prompt-file /tmp/p.txt --lora xxx --mode moody_moss --seed 123`
+- `python3 cu-draw-card.py --prompt-file /tmp/p.txt --amateur`（素人卡：不挂明星 LoRA）
+- `python3 cu-draw-card.py --pick-celebrity [--model-type z|krea2|flux]`（仅抽签，输出 JSON，不渲染）
 """
 
 import sys
@@ -44,14 +58,14 @@ if str(SCRIPT_DIR.parent) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR.parent))
 import amazingdraw_paths  # noqa: E402
 SYSTEM_CONFIG_PATH = amazingdraw_paths.config_file()
-STATE_DIR = TMP_DIR
-RANDOM_HISTORY_FILE = STATE_DIR / "random-history.json"
-RECENT_CELEBRITY_WINDOW = 3
-API = "http://127.0.0.1:8188"
+STATE_DIR = TMP_DIR                              # 运行期临时状态目录（日志 / DONE 标记 / 抽签历史）
+RANDOM_HISTORY_FILE = STATE_DIR / "random-history.json"       # 明星抽签历史，用于避免短期内重复
+RECENT_CELEBRITY_WINDOW = 3                                   # 最近 N 次抽中的明星不再重复（池耗尽时回退全池）
+API = "http://127.0.0.1:8188"                                 # 默认 ComfyUI 地址；加载 config 后由 comfyui_host 覆盖
 LOG_FILE = str(TMP_DIR) + "/cu-draw-card.log"
 
 def load_global_config() -> dict:
-    """加载 ~/.amazingdraw/config.json（全局 + workflows 元数据）。"""
+    """加载 ~/.amazingdraw/config.json（全局配置 + workflows 元数据）；文件缺失或损坏时返回空 dict，不抛异常。"""
     cfg_path = amazingdraw_paths.config_file()
     if cfg_path.exists():
         try:
@@ -68,18 +82,27 @@ COMFYUI_DIR = os.path.expanduser(GLOBAL_CONFIG.get("comfyui_dir", "~/ComfyUI"))
 API = GLOBAL_CONFIG.get("comfyui_host", "http://127.0.0.1:8188")
 
 def resolve_workflow_path(path_str: str) -> str:
+    """把 config 里的 workflow_path 解析成本机实际文件路径。
+
+    解析顺序：
+    1. 替换 `{comfyui_dir}` 占位符
+    2. 绝对路径不存在、但含 `ComfyUI/` 时，取其后半段重新挂到本机 COMFYUI_DIR 下（兼容别的机器写入的绝对路径）
+    3. 相对路径：先按 COMFYUI_DIR 拼接；不存在时按文件名在 workflows/ 子树、再在整个 COMFYUI_DIR 下搜索
+       （工作流被整理进子目录后无需改 config）
+    4. 其余按 `~` 展开后原样返回；调用方需自行校验文件是否存在
+    """
     if not path_str:
         return ""
-    # Support placeholder replacement
+    # 占位符替换
     path_str = path_str.replace("{comfyui_dir}", COMFYUI_DIR)
-    # Support split mapping for backward compatibility
+    # 兼容他机写入的绝对路径：取 "ComfyUI/" 之后的部分重新挂到本机 COMFYUI_DIR
     if "ComfyUI" in path_str and not os.path.exists(path_str):
         parts = path_str.split("ComfyUI/", 1)
         if len(parts) > 1:
             resolved = str(Path(COMFYUI_DIR) / parts[1])
             if os.path.exists(resolved):
                 return resolved
-    # Support relative paths
+    # 相对路径
     if not os.path.isabs(path_str):
         resolved = str(Path(COMFYUI_DIR) / path_str)
         if os.path.exists(resolved):
@@ -99,6 +122,7 @@ def resolve_workflow_path(path_str: str) -> str:
 
 
 def init_logger():
+    """初始化文件日志：按天午夜轮转，保留 30 份；要求 /tmp/cu-card 已存在（由 cu-submit.sh 提前创建，直跑本脚本前需先 mkdir -p）。"""
     logger = logging.getLogger("cu-draw-card")
     logger.setLevel(logging.INFO)
     handler = logging.handlers.TimedRotatingFileHandler(
@@ -112,7 +136,8 @@ def init_logger():
     return logger
 
 log = init_logger()
-# Load celebrity maps from role_resolver to keep role configs unified
+# 明星池统一从 card-engine 的 role_resolver 读取，保持与建卡阶段同一份角色配置
+# z=Z-Image 系（moody_zib_zit / moody_moss）、krea2=Krea 2 人物包、flux=Flux GGUF
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'card-engine'))
 from resolver import role_resolver
 
@@ -122,8 +147,11 @@ KREA2_CELEBRITY_MAP = celebs_data.get("krea2", {})
 FLUX_CELEBRITY_MAP = celebs_data.get("flux", {})
 
 
+# UI 格式 widgets_values 里的「种子控制」下拉值（randomize/fixed 等）：它们只存在于前端，
+# 不是 API 输入；转换时遇到要跳过，否则会把后面的真实 widget 值整体错位一格
 RGTHREE_CONTROLS = {'randomize', 'fixed', 'increment', 'decrement', 'randomize (GPU)', 'fixed (GPU)'}
 def _resolve_builtin_aliases() -> dict:
+    """内置工作流别名（zi/z/krea/moody_moss 等 → 工作流 ID），取自 card_config；导入失败时用写死的最小集兜底。"""
     try:
         from card_config import get_builtin_aliases
         return get_builtin_aliases()
@@ -140,7 +168,10 @@ def _resolve_builtin_aliases() -> dict:
 BUILTIN_WORKFLOW_ALIASES = _resolve_builtin_aliases()
 
 def load_workflow_defaults() -> dict:
-    """默认工作流与别名：实时读取 ~/.amazingdraw/config.json 并以基底配置兜底。"""
+    """默认工作流与别名：每次调用都实时读取 ~/.amazingdraw/config.json（用户自定义别名覆盖内置别名）。
+
+    返回 default_workflow / lock_size_to_workflow / aliases 三项；lock_size_to_workflow 本脚本不消费，供上游读取。
+    """
     live_cfg = load_global_config() or GLOBAL_CONFIG
     merged_aliases = _resolve_builtin_aliases()
     if isinstance(live_cfg.get("workflows_aliases"), dict):
@@ -152,7 +183,14 @@ def load_workflow_defaults() -> dict:
     }
 
 
-# 节点类型 → widgets_values 中（未在 inputs 定义的）widget 名称映射
+# 节点类型 → widgets_values 按位置对应的 widget 名称表（convert_ui_to_api 的第三层兜底）。
+# widget 取值来源按优先级共三层：
+#   1) node.inputs[] 里声明了 widget 的项（新版前端保存的 JSON），按声明名取值；
+#   2) node.widgets_values_named（部分 JSON 带的非标准具名字段），补充 1) 没覆盖的项；
+#   3) 本表：按位置给 widgets_values 命名，顺序必须与前端 widgets_values 完全一致。
+# 工作流里出现新节点类型且转换结果缺参数时，在这里补一行。
+# 注意：rgthree 的 Seed (rgthree) / Power Lora Loader (rgthree) 的 widget 没有稳定名称来源，
+# 种子与 LoRA 由 config 的 seed_nodes / lora_nodes 在 inject_and_submit 里显式注入，不依赖转换结果。
 WIDGET_NAMES = {
     "SaveImage": ["filename_prefix"],
     "LoraLoader": ["lora_name", "strength_model", "strength_clip"],
@@ -176,6 +214,7 @@ WIDGET_NAMES = {
 
 
 def load_random_history() -> dict:
+    """读取明星抽签历史 {"recent_celebrities": [...]}；文件缺失 / 损坏时返回空历史。"""
     if RANDOM_HISTORY_FILE.exists():
         try:
             with open(RANDOM_HISTORY_FILE) as f:
@@ -207,6 +246,10 @@ def save_recent_celebrity(name: str, limit: int = RECENT_CELEBRITY_WINDOW):
 
 
 def pick_non_repeating_celebrity(pool: dict, model_name: str):
+    """从指定模型池随机抽一位明星，排除最近 RECENT_CELEBRITY_WINDOW 次已抽中的；池被排空时回退全池。
+
+    pool: {lora_key: (name, trigger)}；返回 (lora_key, name, trigger, model_name) 并写入抽签历史。
+    """
     recent_names = set(load_recent_celebrities())
     available_keys = [key for key, (name, _trigger) in pool.items() if name not in recent_names]
     if not available_keys:
@@ -218,26 +261,12 @@ def pick_non_repeating_celebrity(pool: dict, model_name: str):
     return key, name, trigger, model_name
 
 
-def pick_non_repeating_celebrity_auto():
-    recent_names = set(load_recent_celebrities())
-    # 目前仅接入并支持 Z-Image，Flux 预留为空
-    candidates = [(key, name, trigger, 'z') for key, (name, trigger) in CELEBRITY_MAP.items()]
-
-    available = [item for item in candidates if item[1] not in recent_names]
-    if not available:
-        available = candidates
-
-    if not available:
-        log.error("CELEBRITY_PICK_ERROR | Z-Image celebrity pool is empty")
-        raise RuntimeError("zimage_celebrity_pool_empty")
-
-    key, name, trigger, model_name = random.choice(available)
-    save_recent_celebrity(name)
-    log.info(f"CELEBRITY_PICK | model={model_name} name={name} recent={list(recent_names)} mode=auto-global")
-    return key, name, trigger, model_name
-
-
 def pick_celebrity(args):
+    """按 --model-type（auto 时跟随 --mode 对应的工作流）选明星池并抽签，供 --pick-celebrity 使用。
+
+    优先级：--lora 精确命中池内 key → --trigger 在池内按名称/触发词匹配（未命中报 ValueError）→ 去重随机。
+    返回 (lora_key, name, trigger, pool_name)。
+    """
     model_type = getattr(args, 'model_type', 'auto')
     if model_type == 'auto':
         model_type = role_resolver.celebrity_pool_name_for_workflow(
@@ -262,6 +291,7 @@ def pick_celebrity(args):
 
 
 def normalize_workflow_name(mode: str) -> str:
+    """别名 → 工作流 ID（大小写不敏感）；空值取 default_workflow；未命中别名则原样返回。"""
     defaults = load_workflow_defaults()
     aliases = defaults.get('aliases') or {}
     raw = str(mode or defaults.get('default_workflow') or 'moody_zib_zit').strip()
@@ -277,7 +307,11 @@ def get_default_workflow_name() -> str:
 
 
 def load_workflow_config(mode: str) -> dict:
-    """加载指定工作流元数据：实时读取 ~/.amazingdraw/config.json → workflows，若无则从基底 workflows.json 读取。"""
+    """加载指定工作流的元数据（prompt_nodes / lora_nodes / seed_nodes / size_nodes 等节点 ID 与注入参数）。
+
+    来源优先级：~/.amazingdraw/config.json 的 workflows.<id> → card-engine/config/workflows.json 基底。
+    两处都没有则列出当前可用工作流并以退出码 1 终止；找到后立即校验工作流文件与节点引用。
+    """
     mode = normalize_workflow_name(mode)
     live_cfg = load_global_config() or GLOBAL_CONFIG
     workflows = live_cfg.get("workflows")
@@ -297,7 +331,8 @@ def load_workflow_config(mode: str) -> dict:
             pass
 
     if not cfg:
-        available = sorted(workflows.keys()) if isinstance(workflows, dict) else []
+        from card_config import get_all_workflows
+        available = sorted(get_all_workflows().keys())
         print(
             f"❌ 工作流配置不存在: {mode}\n"
             f"   请在 ~/.amazingdraw/config.json 的 workflows 中配置，或确认是否属于 workflows.json 基底。\n"
@@ -312,12 +347,18 @@ def load_workflow_config(mode: str) -> dict:
     return cfg
 
 
-# 兼容旧调用名（main 等仍用 load_config(mode)）
+# load_workflow_config 的旧名，main 仍在使用
 def load_config(mode: str) -> dict:
     return load_workflow_config(mode)
 
 
 def validate_config_and_workflow(mode: str, cfg: dict):
+    """提交前的静态校验，任一项失败即打印原因并以退出码 1 终止：
+    1. workflow_path 对应文件存在且是合法 JSON
+    2. 格式为 UI 格式（nodes[] + links[]）或 API 格式（{id: {class_type, inputs}}）
+    3. config 里 prompt_nodes / negative_nodes / lora_nodes / seed_nodes / size_nodes 引用的节点 ID 都在工作流里
+    4. 工作流含 SaveImage 节点（否则没有输出可等待）
+    """
     workflow_path = resolve_workflow_path(cfg.get("workflow_path"))
     if not workflow_path or not os.path.exists(workflow_path):
         print(f"❌ workflow 不存在: {workflow_path}", file=sys.stderr)
@@ -370,20 +411,38 @@ def validate_config_and_workflow(mode: str, cfg: dict):
 
 
 def prompt_hash(text: str) -> str:
-    """对 prompt 文本做 SHA256，返回前 32 字符用于快速比对"""
+    """对 prompt 文本做 SHA256，返回前 32 字符；写入 SUBMIT 日志，便于把日志和卡片 prompt 对上"""
     return hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
 def convert_ui_to_api(workflow_data: dict) -> dict:
-    """将 ComfyUI 保存的 UI 格式转换为 API 格式 ({id: {class_type, inputs}})
+    """将前端保存的 UI 格式（nodes[] + links[]）转换为 API 格式 {节点ID: {class_type, inputs}}。
 
-    已全面增强对现代 DiT、Qwen3-VL、LatentUpscale及三方自定义节点的智能转换与鲁棒对齐。
-    支持 dict/list 两种 widgets_values 结构的精确解析。
+    转换规则：
+    - 跳过纯注释节点（MarkdownNote / Note / Label (rgthree)）
+    - 连线输入 → [源节点ID, 输出槽位]，通过 links 表反查
+    - widget 值三层来源：node.inputs 声明的 widget → widgets_values_named → WIDGET_NAMES 按位置兜底
+    - widgets_values 为 dict 时按键直接展开；为 list 时按 widget 顺序逐个取值
+    - 经 node.inputs 声明的 widget，遇到种子控制值（RGTHREE_CONTROLS，如 randomize / fixed）会跳过并取下一个值，
+      这类值只在前端存在，不是 API 输入
+    - 取不到值的 widget 以空字符串占位
+
+    有意保留 mode=4（Bypass）节点，不摘除也不直通（回归测试 test_convert_ui_to_api_does_not_skip_mode4_nodes）：
+    稳定版里 Bypass 的 LoRA 节点（Krea2 / Moss Standard 的 854）是「静态 LoRA 槽位」，要到 inject_and_submit 才决定：
+    有明星 LoRA 就启用并注入，没有就由 1.1 步摘除并把下游改连其上游。转换阶段若提前摘掉，LoRA 就无处可注入。
+    通用的「按前端规则处理静音 / Bypass」转换在 scripts/webui/workflow_convert_lib.py（WebUI 转换接口使用），不要混用。
+
+    已知限制（稳定版工作流均不涉及；换用含下列内容的工作流前需先处理，否则转换结果不能直接提交）：
+    - 不展开前端专用节点：Reroute、PrimitiveNode、Get/SetNode、子图（definitions.subgraphs）会被当成普通节点输出，
+      ComfyUI 后端不认识这些类型
+    - 判断 widget 的类型清单是写死的：未连线且类型不在清单里的 socket 输入（如 CLIP_VISION / SAMPLER / SIGMAS）
+      会被误当作 widget，占用一个 widgets_values 位置，造成后面的值错位
+    - UI 专用控件（如 control_after_generate）会作为多余输入保留；ComfyUI 后端会忽略未声明的输入，无害
     """
     nodes = {str(n["id"]): n for n in workflow_data.get("nodes", [])}
     links = workflow_data.get("links", [])
 
-    # 构建 link 索引: link_id → (origin_node_id, origin_slot, type)
+    # 构建 link 索引: link_id → (源节点ID, 源输出槽位)；link 格式 [id, 源节点, 源槽位, 目标节点, 目标槽位, 类型]
     link_index = {}
     for link in links:
         if len(link) >= 6:
@@ -399,7 +458,7 @@ def convert_ui_to_api(workflow_data: dict) -> dict:
         input_defs = node.get("inputs", [])
         wv = node.get("widgets_values", [])
 
-        # 支撑新版 ComfyUI 的 dict 格式 widgets_values
+        # 部分节点的 widgets_values 是 dict（键即 widget 名），直接展开
         if isinstance(wv, dict):
             for wk, wv_val in wv.items():
                 if wv_val is not None:
@@ -412,6 +471,7 @@ def convert_ui_to_api(workflow_data: dict) -> dict:
                 continue
             name = inp.get("name", "")
             link_id = inp.get("link")
+            # 声明了 widget 键，或类型不在常见 socket 类型清单里，都视为 widget（清单外的 socket 类型会被误判，见函数文档）
             is_widget = "widget" in inp or inp.get("type") not in ["MODEL", "CLIP", "VAE", "LATENT", "IMAGE", "CONDITIONING", "MASK", "INT", "FLOAT", "STRING"]
 
             if link_id is not None and link_id in link_index:
@@ -422,7 +482,7 @@ def convert_ui_to_api(workflow_data: dict) -> dict:
                     widget_idx += 1
             elif is_widget and isinstance(wv, list) and widget_idx < len(wv):
                 val = wv[widget_idx]
-                # 跳过 rgthree 控制控件（randomize/fixed 等）
+                # 跳过种子控制值（randomize/fixed 等，仅前端使用），改取下一个 widgets_values
                 if isinstance(val, str) and val.lower() in RGTHREE_CONTROLS:
                     widget_idx += 1
                     if widget_idx < len(wv):
@@ -433,7 +493,7 @@ def convert_ui_to_api(workflow_data: dict) -> dict:
             elif is_widget:
                 inputs[name] = ""
 
-        # 补充 widgets_values_named 或 known_names 中尚未填入 inputs 的控件
+        # 兜底补齐尚未填入的 widget：先用 widgets_values_named（具名），再用 WIDGET_NAMES（按位置）
         wvn = node.get("widgets_values_named")
         if isinstance(wvn, dict):
             for k, val in wvn.items():
@@ -457,8 +517,23 @@ def convert_ui_to_api(workflow_data: dict) -> dict:
 
 
 def inject_and_submit(cfg: dict, prompt_text: str, lora_file: str = None, seed: int = None, width: int = None, height: int = None):
-    """加载工作流 → UI→API转换 / 直接使用 API 格式 → 注入提示词/LoRA/种子/画幅 → 提交"""
-    # ── 提交流程 ───────────────────────────────────────────────
+    """加载工作流 → UI 格式转 API 格式（API 格式直接使用）→ 按 config 注入各类参数 → POST /prompt，返回 prompt_id。
+
+    注入顺序与规则（各步均由 cfg 里的节点 ID 列表限定作用范围，列表里没有的节点一概不动）：
+      0.5 明星 LoRA 与目标工作流架构对齐（见 role_resolver.resolve_lora_for_workflow）
+      1   UI→API 转换
+      1.1 无明星 LoRA 且 lora_input_key=lora_name 时，摘除 lora_nodes 里未配置 static_loras 的
+          LoraLoader / LoraLoaderModelOnly 节点，并把下游改连其上游（Power Lora Loader 空槽天然直通，不动）
+      1.5 prompt 含纹身但缺皮肤融合词时自动补齐
+      2   prompt 写入 prompt_nodes 的 text
+      2.5 filename_prefix 写入所有 SaveImage
+      2.6 node_input_overrides：按节点 ID 覆盖任意输入（LoRA 强度 / CFG / 采样器等）
+      3   LoRA 注入（lora_nodes；static_loras 里的节点用固定路径，其余用明星 LoRA）；权重文件不存在直接退出
+      4   负面词写入 negative_nodes
+      5   种子写入 seed_nodes（并可按 default_steps 覆盖 steps）
+      5.5 画幅写入 size_nodes（未传则用 default_width/default_height；没有 size_nodes 时自动找含 width+height 的节点）
+      6   POST /prompt；非 200 直接退出
+    """
     with open(resolve_workflow_path(cfg.get("workflow_path"))) as f:
         data = json.load(f)
 
@@ -553,10 +628,10 @@ def inject_and_submit(cfg: dict, prompt_text: str, lora_file: str = None, seed: 
 
             lora_path = None
             if nid_str in static_loras:
-                # Static LoRA (e.g. skin detail) — use hardcoded path
+                # 静态 LoRA（如皮肤细节）：始终使用 config 里写死的路径，不受明星 LoRA 影响
                 lora_path = static_loras[nid_str]
             elif lora_file:
-                # Celebrity LoRA
+                # 明星 LoRA：统一落到 lora_subdir 下，支持带路径 / 带后缀 / 纯名称三种写法
                 if "/" in lora_file:
                     lora_name = os.path.basename(lora_file)
                     lora_path = f"{lora_dir}/{lora_name}"
@@ -650,6 +725,7 @@ def inject_and_submit(cfg: dict, prompt_text: str, lora_file: str = None, seed: 
 
 
 def _tail_lines(path: Path, limit: int = 80) -> list[str]:
+    """读取文件末尾最多 limit 行；文件不存在或无法读取时返回空列表。"""
     try:
         with path.open("r", encoding="utf-8", errors="ignore") as f:
             return list(deque(f, maxlen=limit))
@@ -658,7 +734,8 @@ def _tail_lines(path: Path, limit: int = 80) -> list[str]:
 
 
 def detect_recent_output_dir_interrupt(output_dir: str) -> bool:
-    """检测 ComfyUI 最近是否在保存输出目录阶段被系统中断。"""
+    """超时分类用：ComfyUI 日志（user/comfyui_8188.log）最近 120 行里，是否同时出现
+    `Interrupted system call`、该输出目录路径和 `save_images`，即保存图片时被系统中断。"""
     comfy_log = Path(COMFYUI_DIR) / "user/comfyui_8188.log"
     lines = _tail_lines(comfy_log, 120)
     if not lines:
@@ -672,7 +749,18 @@ def detect_recent_output_dir_interrupt(output_dir: str) -> bool:
 
 
 def wait_for_result(pid: str, output_dir: str, filename_prefix: str, timeout: int = 3600, done_file: str = str(TMP_DIR) + "/cu-draw-card-done.json"):
-    """轮询 ComfyUI history，等待出图结果写入磁盘。失败时抛异常，由上层决定是否重试。"""
+    """每 10s 轮询 /history/{pid}，直到图片真正落到 output_dir，再写 DONE 标记并返回图片路径。
+
+    判定出图：history completed 且 outputs 里有 images，且 output_dir 下存在以 filename_prefix 开头的对应文件。
+    DONE 标记 JSON 含 file / filename / prompt_id / seed / done_at / elapsed_min（走搜救路径时另有 fallback=true）。
+
+    异常（RuntimeError，由 main 决定是否重试）：
+    - output_dir_interrupted：保存目录阶段被系统中断（Interrupted system call），main 会自动重试
+    - comfyui_execution_error: <原因>：节点执行失败，立即退出不空等
+    - comfyui_completed_without_outputs：执行完成但没有任何输出
+    - comfyui_died：连续连接 ComfyUI 失败超过 6 次（约 1 分钟）
+    - timeout：超过 timeout 秒（默认 1 小时）仍未出图
+    """
     start = time.time()
     last_progress_mark = 0
     seen_outputs_without_file = False
@@ -747,7 +835,8 @@ def wait_for_result(pid: str, output_dir: str, filename_prefix: str, timeout: in
                             seen_outputs_without_file = True
                             outputs_seen_at = time.time()
 
-                        # ── 搜救：等待 60s 主目录仍无文件，改搜 ComfyUI/output（硬编码，不读配置）──
+                        # ── 搜救：history 已有输出但 output_dir 里 60s 仍无文件时，改到 {COMFYUI_DIR}/output 找，
+                        #    找到后拷回 output_dir（两者同目录则直接使用）；找不到则重置计时继续等 ──
                         if seen_outputs_without_file and outputs_seen_at and (time.time() - outputs_seen_at) > 60:
                             comfy_output = os.path.join(COMFYUI_DIR, "output")
                             log.warning(f"FALLBACK_TRIGGERED | pid={pid} searching in {comfy_output}")
@@ -844,24 +933,24 @@ def wait_for_result(pid: str, output_dir: str, filename_prefix: str, timeout: in
 
 
 def main():
+    """命令行入口：--pick-celebrity 仅抽签并输出 JSON；否则注入并提交，等待出图（失败按 wait_for_result 的异常分类退出）。"""
     p = argparse.ArgumentParser(description="cu-draw-card v3.2")
-    p.add_argument("--pick-celebrity", action="store_true")
-    p.add_argument("--amateur", action="store_true")
-    p.add_argument("--lora")
-    p.add_argument("--trigger")
-    p.add_argument("--prompt")
-    p.add_argument("--prompt-file")
+    p.add_argument("--pick-celebrity", action="store_true", help="只抽明星并输出 JSON，不渲染（配合 --model-type / --lora / --trigger）")
+    p.add_argument("--amateur", action="store_true", help="素人卡：忽略 --lora，不挂明星 LoRA；与 --pick-celebrity 同用时输出素人占位 JSON")
+    p.add_argument("--lora", help="明星 LoRA 的 key / 文件名；注入前会按目标工作流做架构对齐")
+    p.add_argument("--trigger", help="仅 --pick-celebrity 使用：按触发词或姓名在明星池里查找")
+    p.add_argument("--prompt", help="直接传 prompt 文本；与 --prompt-file 二选一，同时传时以 --prompt 为准")
+    p.add_argument("--prompt-file", help="从文件读取 prompt（cu-worker.sh 的调用方式）")
     p.add_argument("--model-type", dest="model_type", default="auto", choices=["auto","z","krea2","flux"],
                         help="z=Z-Image, krea2=Krea 人物包, flux=Flux GGUF, auto=跟工作流走")
-    p.add_argument("--mode", default=get_default_workflow_name())
+    p.add_argument("--mode", default=get_default_workflow_name(),
+                        help="工作流 ID 或别名（默认取 config 的 default_workflow）")
     p.add_argument("--seed", type=int, default=None,
                         help="指定种子（不传则随机）")
     p.add_argument("--width", type=int, default=None,
-                        help="指定输入工作流宽度（仅工作流支持时生效）")
+                        help="指定输入工作流宽度（仅工作流支持时生效；需与 --height 同时传）")
     p.add_argument("--height", type=int, default=None,
-                        help="指定输入工作流高度（仅工作流支持时生效）")
-    p.add_argument("--reply-to", dest="reply_to", default=None,
-                        help="Telegram message_id to reply to when sending the photo")
+                        help="指定输入工作流高度（仅工作流支持时生效；需与 --width 同时传）")
 
     args = p.parse_args()
 
@@ -912,7 +1001,8 @@ def main():
             print("❌ ComfyUI 启动失败，连接超时", file=sys.stderr)
             sys.exit(1)
 
-    # 根据 --model-type / --workflow 或 LoRA 前缀自动选择 workflow 配置
+    # 选择工作流：--mode 显式指定了非默认值就用它；否则 --model-type=flux 或 LoRA 属于 Flux 池（key 在 Flux 明星池 / 前缀 girlslikeflux_）时走 flux；
+    # 其余用 --mode（默认即 default_workflow）
     default_mode = get_default_workflow_name()
     if args.mode and args.mode != default_mode:
         mode = args.mode
@@ -937,12 +1027,14 @@ def main():
     output_dir = os.path.expanduser(GLOBAL_CONFIG.get("output_dir") or cfg.get("output_dir") or "~/Downloads/draw_things")
     prefix = cfg.get("filename_prefix", "Moody")
 
+    # 最多提交 4 次（即最多自动重试 3 次），且只有「保存输出目录被系统中断」才重试，重试间隔 attempt*5 秒；
+    # 其余失败（节点报错 / 无输出 / 超时 / ComfyUI 挂掉）直接退出，交给 cu-worker.sh 与队列处理
     max_attempts = 4
     for attempt in range(1, max_attempts + 1):
         pid = inject_and_submit(cfg, prompt_text, lora_file, args.seed, args.width, args.height)
         try:
             wait_for_result(pid, output_dir, prefix, done_file=done_file)
-            print("\n⏸️  冷却 30s...")
+            print("\n⏸️  冷却 30s...")   # 出图成功后固定停顿，避免下一张任务背靠背抢占 GPU
             time.sleep(30)
             return
         except RuntimeError as e:
@@ -972,31 +1064,36 @@ if __name__ == "__main__":
     main()
 
 
-# ─── 添加节点/修改 workflow 规则 ──────────────────────────
-# 所有节点变更都在 ComfyUI GUI 里操作 → 保存 JSON 即可。
-# 不需要改 Python 代码，转换器自动适配。
+# ─── 添加节点 / 修改 workflow 规则 ──────────────────────────
+# 节点变更在 ComfyUI GUI 里操作并保存 JSON；常规内置节点不需要改 Python 代码，转换器会自动对齐。
+# 但本脚本只按 config 里登记的节点 ID 注入参数，所以「新增 / 删除 / 换节点」后必须同步 config。
+# 转换器的能力边界见 convert_ui_to_api 文档：Reroute / PrimitiveNode / Get·SetNode / 子图不受支持，稳定版工作流请保持只用普通节点；
+# 静态 LoRA 槽位用 Bypass 节点表示（转换阶段有意保留，注入阶段再决定启用或摘除）。
 #
-# 新增 LoRA 节点 (PowerLoraLoader)：
-#   1. ComfyUI 里加入节点，连线，保存 workflow JSON 到 {comfyui_dir}/workflows/...
-#   2. 打开 `~/.amazingdraw/config.json`（或 `card-engine/config/workflows.json`）→ workflows.<name>
-#   3. 把新节点的 ID 追加到 `lora_nodes` 数组里
-#   4. 完成；如有多套 workflow，分别同步。
+# 新增 LoRA 节点（Power Lora Loader / LoraLoader）：
+#   1. ComfyUI 里加入节点并连线，保存 workflow JSON 到 {comfyui_dir}/workflows/...
+#   2. 打开 `~/.amazingdraw/config.json`（或基底 `card-engine/config/workflows.json`）→ workflows.<name>
+#   3. 把新节点的 ID 追加到 `lora_nodes`；`lora_input_key` 按节点类型选（Power Lora Loader=LORA_1，LoraLoader*=lora_name）
+#   4. 需要固定挂载的 LoRA（如皮肤细节）写进 `static_loras`；有多套 workflow 时分别同步
 #
-# 新增 prompt 节点 (CLIPTextEncode)：
+# 新增 prompt 节点（CLIPTextEncode）：
 #   1. ComfyUI 加节点，保存 JSON
-#   2. config.json 对应 workflow 的 `prompt_nodes` 追加节点 ID
+#   2. `prompt_nodes` 追加节点 ID（负面词节点登记到 `negative_nodes`）
 #
-# 新增 seed 节点 (rgthree Seed)：
+# 新增 seed 节点（rgthree Seed / SeedNode）：
 #   1. ComfyUI 加节点，保存 JSON
-#   2. config.json 对应 workflow 的 `seed_nodes` 追加节点 ID
+#   2. `seed_nodes` 追加节点 ID；种子类型不是整数 widget 时用 `seed_type` 声明（如 flux）
 #
-# 改参数（步数/CFG/分辨率等）：
-#   1. 直接在 ComfyUI GUI 里改
-#   2. 保存 workflow JSON
-#   3. 更新说明文档和文件名
+# 新增尺寸节点（EmptyLatentImage / EmptySD3LatentImage）：
+#   `size_nodes` 追加节点 ID；不登记时会自动寻找含 width + height 的节点，工作流有多个时容易写错对象，建议显式登记
+#
+# 改参数（步数 / CFG / 分辨率等）：
+#   1. 直接在 ComfyUI GUI 里改并保存 workflow JSON
+#   2. 采样参数需要运行期覆盖的，用 config 的 `node_input_overrides`（按节点 ID 覆盖输入）
+#   3. 同步更新工作流说明文档，并让文件名里的步数 / CFG / 分辨率与实际一致
 #
 # ⚠️ 删除节点后必须清理 stale link：
-#   保存 JSON 后 grep 检查 link_id 是否都在 links 数组里。
-#   旧的 link 引用会导致 API 400 错误。
+#   保存 JSON 后检查每个 link_id 是否都存在于 links 数组；残留的旧 link 引用会导致 /prompt 返回 400。
 #
-# ⚠️ 不要在 Python 里硬编码 widget 索引，转换器读 input 元数据自动处理。
+# ⚠️ widget 取值有三层来源（见 WIDGET_NAMES 上方注释）：优先读 JSON 里节点自带的 widget 声明；
+#   只有声明缺失的节点才按 WIDGET_NAMES 的位置映射兜底，新增节点类型缺参数时在那里补一行即可。

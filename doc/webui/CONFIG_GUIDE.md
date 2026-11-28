@@ -63,9 +63,10 @@
 | `enable_ai_check` | 默认 `false`。打开后 `check_prompt.sh` 在物理门禁之外再调 LLM 语义检查。还要求总闸开。WebUI 在独立调用分项里 |
 | `scene_cooldown_window` | 连续 N 张内避免同一具体场景，默认 `9` |
 | `auto_horizontal_for_multi` | 仅当检测到 **>=3 人**（3P、双洞、三人合影等）时是否自动切横版，默认 `true`。双人（含深喉第一人称 / 第三人称机位）保持竖屏 |
+| `auto_face_lock` | 分镜出图后是否自动换脸，默认 `false`（直出原图，按需手动跑 `cu-face-lock.py --storyboard <id>`）；开启后 `cu-deliver.sh` 自动锁脸并备份原图到 `.face_lock_orig/`。环境变量 `CU_FACE_LOCK=1/0` 可临时覆盖 |
 | `scene_library_weights` | 子库抽样权重，键名带 `_scenes`：`school_scenes` / `general_scenes` / `medical_scenes` / `workplace_scenes` / `sm_scenes` / `special_scenes` / `ancient_scenes` / `perspective_scenes`（日常混合池里 `perspective_scenes` 应为 `0`） |
 | `scene_registry` | 场景库注册（enabled / 中文名 / 文件名）。WebUI 权重面板依赖它 |
-| `resolution_presets` | 全局回退版式像素（常见 `vertical` 512×768、`horizontal` 768×512、`square` 640×640、`widescreen` 1088×464）。`lock_size_to_workflow` 为 `true` 时优先用当前工作流自己的预设（ZIB/ZIT 512×768，Krea / Moss 768×1152） |
+| `resolution_presets` | 全局回退版式像素（`vertical` 2:3 如 512×768、`horizontal` 3:2 如 768×512、`square` 1:1 如 640×640）。`lock_size_to_workflow` 为 `true` 时优先用当前工作流自己的预设（ZIB/ZIT 512×768，Krea / Moss 768×1152） |
 | `perspective_metrics_enabled` | 默认 `true`。特殊视角指标打点统计（可用环境变量 `AMAZING_DRAW_PERSPECTIVE_METRICS` 覆盖），不记录完整 prompt |
 
 ---
@@ -131,7 +132,6 @@ AI / bot：**不要**只靠 CLI help；开云端后的步骤、停在 check 后�
 
 | 键 | 缺省 | 说明 |
 | :--- | :--- | :--- |
-| `enable_cjk_sanitization` | `true` | 是否启用 CJK 中文清洗与校验拦截。默认开启；设为 `false` 则关闭对非白名单槽位的中文清洗与连抽中文拦截（适用于原生支持中文的底层模型） |
 | `direction_map` | `scripts/card-engine/config/direction-map.json` | 方向覆盖表 |
 | `auto_direction_pool` | 代码 `DIRECTION_POOL` | 自动方向池 |
 | `validation_rules` | 代码门禁阈值 | 校验门禁阈值 |

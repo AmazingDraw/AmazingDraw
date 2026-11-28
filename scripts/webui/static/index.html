@@ -25,13 +25,13 @@
   <!-- 自定义样式 -->
   <!-- 由 app.css 连续切分而来：顺序即层叠顺序，调换会改变样式优先级 -->
   <link rel="stylesheet" href="css/01-base.css?v=2.3.1">
-  <link rel="stylesheet" href="css/02-layout.css?v=2.2.1">
+  <link rel="stylesheet" href="css/02-layout.css?v=2.2.2">
   <link rel="stylesheet" href="css/03-chat.css?v=2.2.3">
   <link rel="stylesheet" href="css/04-panels.css?v=2.1.1">
   <link rel="stylesheet" href="css/05-settings.css?v=2.2.6">
   <link rel="stylesheet" href="css/06-components.css?v=1.12.6">
   <link rel="stylesheet" href="css/07-effects.css?v=2.3.2">
-  <link rel="stylesheet" href="css/08-mode-bar.css?v=1.1.1">
+  <link rel="stylesheet" href="css/08-mode-bar.css?v=1.1.2">
   <link rel="stylesheet" href="css/09-responsive.css?v=1.0.0">
 </head>
 <body>
@@ -63,14 +63,14 @@
         <div class="poetry-box">
           <div class="poetry-head">
             <span class="poetry-head-label"><i class="fa-solid fa-feather"></i> <span id="poetry-info">诗词加载中...</span></span>
+            <!-- 🎙️ 诗词音频播放按钮 -->
+            <button id="btn-play-poetry" title="播放朗读音频" aria-label="播放朗读音频">
+              <i class="fa-solid fa-play"></i>
+            </button>
           </div>
           <div id="poetry-text" title="点击复制">
             加载中...
           </div>
-          <!-- 🎙️ 诗词音频播放按钮 -->
-          <button id="btn-play-poetry" title="播放朗读音频" aria-label="播放朗读音频">
-            <i class="fa-solid fa-play"></i>
-          </button>
         </div>
 
         <div id="sidebar-card-filters">
@@ -405,14 +405,6 @@
                       </label>
                       <span class="help-text">总闸关则分项不生效。语义检查默认关。</span>
                     </div>
-
-                    <div class="form-row">
-                      <label class="checkbox-inline">
-                        <input type="checkbox" name="enable_cjk_sanitization" id="settings-enable-cjk-sanitization" checked>
-                        <span>CJK 中文清洗与校验拦截</span>
-                      </label>
-                      <span class="help-text">默认开启。开启时自动清洗纯英文槽位中文，服装/纹身中文受引号保护；关闭后彻底跳过清洗与连抽中文拦截。</span>
-                    </div>
                   </div>
 
                   <div class="settings-card-section" id="settings-anchor-workflow">
@@ -532,15 +524,14 @@
                       
                       <!-- 竖版 -->
                       <div class="resolution-preset-item">
-                        <div class="res-label">竖版 (3:4 / 7:9)</div>
+                        <div class="res-label">竖版 (2:3)</div>
                         <div class="res-controls">
                           <select name="res_vertical_preset" class="res-preset-select" id="settings-res-vertical-preset">
                             <option value="custom">自定义尺寸</option>
-                            <option value="1024x1360">1024 x 1360</option>
-                            <option value="896x1152">896 x 1152</option>
-                            <option value="768x1024">768 x 1024</option>
+                            <option value="1024x1536">1024 x 1536</option>
+                            <option value="896x1344">896 x 1344</option>
+                            <option value="768x1152">768 x 1152</option>
                             <option value="512x768">512 x 768</option>
-                            <option value="720x1280">720 x 1280</option>
                           </select>
                           <div class="res-inputs">
                             <input type="number" name="res_vertical_w" id="settings-res-vertical-w" placeholder="宽" min="64" max="4096" step="64">
@@ -552,15 +543,14 @@
 
                       <!-- 横版 -->
                       <div class="resolution-preset-item">
-                        <div class="res-label">横版 (4:3 / 9:7)</div>
+                        <div class="res-label">横版 (3:2)</div>
                         <div class="res-controls">
                           <select name="res_horizontal_preset" class="res-preset-select" id="settings-res-horizontal-preset">
                             <option value="custom">自定义尺寸</option>
-                            <option value="1360x1024">1360 x 1024</option>
-                            <option value="1152x896">1152 x 896</option>
-                            <option value="1024x768">1024 x 768</option>
+                            <option value="1536x1024">1536 x 1024</option>
+                            <option value="1344x896">1344 x 896</option>
+                            <option value="1152x768">1152 x 768</option>
                             <option value="768x512">768 x 512</option>
-                            <option value="1280x720">1280 x 720</option>
                           </select>
                           <div class="res-inputs">
                             <input type="number" name="res_horizontal_w" id="settings-res-horizontal-w" placeholder="宽" min="64" max="4096" step="64">
@@ -589,27 +579,8 @@
                         </div>
                       </div>
 
-                      <!-- 电影宽屏 -->
-                      <div class="resolution-preset-item">
-                        <div class="res-label">电影宽屏 (2.35:1)</div>
-                        <div class="res-controls">
-                          <select name="res_widescreen_preset" class="res-preset-select" id="settings-res-widescreen-preset">
-                            <option value="custom">自定义尺寸</option>
-                            <option value="1792x768">1792 x 768</option>
-                            <option value="1504x640">1504 x 640</option>
-                            <option value="1280x544">1280 x 544</option>
-                            <option value="1088x464">1088 x 464</option>
-                          </select>
-                          <div class="res-inputs">
-                            <input type="number" name="res_widescreen_w" id="settings-res-widescreen-w" placeholder="宽" min="64" max="4096" step="64">
-                            <span>x</span>
-                            <input type="number" name="res_widescreen_h" id="settings-res-widescreen-h" placeholder="高" min="64" max="4096" step="64">
-                          </div>
-                        </div>
-                      </div>
-
                     </div>
-                    <span class="help-text help-text-block">分别代表竖版肖像、横版风景、正方形、以及2.35:1电影宽屏构图在生图时的物理分辨率。选择预设将自动填充，手动输入将切回自定义。</span>
+                    <span class="help-text help-text-block">分别代表 2:3 竖版、3:2 横版与 1:1 方图在生图时的物理分辨率。选择预设将自动填充，手动输入将切回自定义。</span>
                   </div>
                   <div class="settings-card-section" id="settings-anchor-algorithm">
                     <h3 class="section-title">
@@ -691,6 +662,7 @@
         <header class="chat-header">
           <div class="chat-active-card-info" id="album-header-title"><i class="fa-regular fa-images"></i> 相册 · 成品库分类</div>
           <div class="chat-header-actions">
+            <button type="button" class="btn-album-group-sb is-active" id="btn-album-group-storyboard" title="按分镜组折叠/展开九宫格视图" aria-pressed="true"><i class="fa-solid fa-film" aria-hidden="true"></i><span>分镜成组</span></button>
             <button type="button" class="btn-onboarding-launch" data-onboarding-replay title="新手导览" aria-label="新手导览"><i class="fa-regular fa-circle-question" aria-hidden="true"></i><span class="onboarding-launch-label">导览</span></button>
           </div>
         </header>
@@ -816,10 +788,9 @@
             <div class="form-row">
               <label>画幅预设</label>
               <select name="aspect" id="create-aspect">
-                <option value="portrait">竖版 (Portrait)</option>
-                <option value="landscape">横版 (Landscape)</option>
-                <option value="square">方图 (Square)</option>
-                <option value="widescreen">电影宽屏 (Widescreen)</option>
+                <option value="portrait">竖版 2:3 (Portrait)</option>
+                <option value="landscape">横版 3:2 (Landscape)</option>
+                <option value="square">方图 1:1 (Square)</option>
               </select>
             </div>
             <div class="form-row">
@@ -917,7 +888,7 @@
   <script src="js/onboarding.js?v=1.13.4"></script>
   <script src="js/settings.js?v=1.11.2"></script>
   <script src="js/cards.js?v=1.13.5"></script>
-  <script src="js/albums.js?v=1.3.7"></script>
+  <script src="js/albums.js?v=1.3.9"></script>
   <script src="js/queue.js?v=1.9.9"></script>
   <script src="js/chat.js?v=1.12.1"></script>
   <script src="js/widgets.js?v=1.9.10"></script>

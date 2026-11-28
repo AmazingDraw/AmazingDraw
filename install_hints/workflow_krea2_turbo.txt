@@ -1,5 +1,5 @@
 ============================================================
-工作流 Moody Krea Mix 6（id: krea2_turbo）模型清单
+工作流 Moody Krea 2 Mix（id: krea2_turbo）模型清单
 ============================================================
 工作流文件：Krea2_Turbo_fp8_8步_CFG1_768x1152.json
 放置位置：  $COMFYUI_DIR/workflows/

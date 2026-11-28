@@ -1467,44 +1467,101 @@ def spawn_worker(task: dict) -> dict:
 
     if not acquire_gpu_lock():
         raise RuntimeError("GPU 锁已被占用，无法启动 worker")
-    ts = f"{int(time.time())}_{os.getpid()}_{int(time.time_ns() % 100000)}"
-    bg_log = str(WORK_DIR / f"cu-submit-bg_{ts}.log")
-    pid_file = str(WORK_DIR / f"cu-submit-bg_{ts}.pid")
-    cmd = [
-        sys.executable, str(DETACHED_SPAWN),
-        "--cwd", str(WORKSPACE),
-        "--log", bg_log,
-        "--pid-file", pid_file,
-        "--env", f"CU_BG_LOG={bg_log}",
-        "--env", f"CU_JOB_ID={job_id}",
-        "--env", f"CU_CARD_ID={card_id}",
-        "--env", f"CU_LEASE_TOKEN={lease_token}",
-        "--env", f"CU_WORKFLOW={workflow}",
-        "--env", f"CU_SEED={'' if seed is None else seed}",
-        "--env", f"CU_WORK_DIR={WORK_DIR}",
-        "--", str(WORKER_SCRIPT),
-        "--job-id", job_id,
-        "--card-id", card_id,
-        "--lease-token", lease_token,
-        "--prompt-file", prompt_file,
-        "--meta-file", meta_file,
-        "--done-file", done_file,
-    ]
-    if lora and lora != "null":
-        cmd.extend(["--lora", lora])
-    if width and height:
-        cmd.extend(["--width", str(width), "--height", str(height)])
-    if workflow:
-        cmd.extend(["--workflow", workflow])
-    if seed is not None:
-        cmd.extend(["--seed", str(seed)])
+    try:
+        ts = f"{int(time.time())}_{os.getpid()}_{int(time.time_ns() % 100000)}"
+        bg_log = str(WORK_DIR / f"cu-submit-bg_{ts}.log")
+        pid_file = str(WORK_DIR / f"cu-submit-bg_{ts}.pid")
+        cmd = [
+            sys.executable, str(DETACHED_SPAWN),
+            "--cwd", str(WORKSPACE),
+            "--log", bg_log,
+            "--pid-file", pid_file,
+            "--env", f"CU_BG_LOG={bg_log}",
+            "--env", f"CU_JOB_ID={job_id}",
+            "--env", f"CU_CARD_ID={card_id}",
+            "--env", f"CU_LEASE_TOKEN={lease_token}",
+            "--env", f"CU_WORKFLOW={workflow}",
+            "--env", f"CU_SEED={'' if seed is None else seed}",
+            "--env", f"CU_WORK_DIR={WORK_DIR}",
+            "--", str(WORKER_SCRIPT),
+            "--job-id", job_id,
+            "--card-id", card_id,
+            "--lease-token", lease_token,
+            "--prompt-file", prompt_file,
+            "--meta-file", meta_file,
+            "--done-file", done_file,
+        ]
+        if lora and lora != "null":
+            cmd.extend(["--lora", lora])
+        if width and height:
+            cmd.extend(["--width", str(width), "--height", str(height)])
+        if workflow:
+            cmd.extend(["--workflow", workflow])
+        if seed is not None:
+            cmd.extend(["--seed", str(seed)])
 
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or proc.stdout or "spawn worker failed").strip())
+        pid = (proc.stdout or "").strip()
+        return {"pid": pid, "log": bg_log, "pid_file": pid_file}
+    except Exception:
         LOCK_FILE.unlink(missing_ok=True)
-        raise RuntimeError((proc.stderr or proc.stdout or "spawn worker failed").strip())
-    pid = (proc.stdout or "").strip()
-    return {"pid": pid, "log": bg_log, "pid_file": pid_file}
+        raise
+
+
+def reap_dead_leases(grace_seconds: float = 30.0) -> list[dict]:
+    """Zombie lease reaping: jobs stuck in leased/running whose worker_pid AND
+    lease-owner (resume-PID) are both dead must return to pending immediately
+    instead of waiting for the lease expires_at (default 2h).
+
+    Safety guards:
+    - Unparseable owner (not `resume-<pid>`) is skipped (falls back to expires_at).
+    - `worker_pid is None` is protected by a `claimed_at` handoff grace window
+      (`grace_seconds`, default 30s) so a freshly spawned worker calling `ready`
+      is never reaped mid-handoff.
+    """
+    status = QUEUE_STORE.status()
+    now = time.time()
+    reaped = []
+    for job in status.get("jobs") or []:
+        if job.get("state") not in QueueStore.ACTIVE_LEASE_STATES:
+            continue
+        wpid = job.get("worker_pid")
+        lease = job.get("lease") or {}
+        token = str(lease.get("token") or "")
+        if not token:
+            continue
+        owner = str(lease.get("owner") or "")
+        owner_pid = 0
+        if owner.startswith("resume-"):
+            tail = owner.rsplit("-", 1)[-1]
+            if tail.isdigit():
+                owner_pid = int(tail)
+        if owner_pid <= 0:
+            continue
+        if pid_alive(owner_pid):
+            continue
+        if wpid is None:
+            claimed_at = float(lease.get("claimed_at") or job.get("updated_at") or 0.0)
+            if claimed_at > 0 and (now - claimed_at) < grace_seconds:
+                continue
+            worker_dead = True
+        else:
+            worker_dead = not pid_alive(int(wpid))
+        if worker_dead:
+            rel = QUEUE_STORE.release_to_pending(
+                str(job.get("job_id") or ""),
+                token,
+                error="zombie_worker_dead",
+            )
+            if rel.get("ok"):
+                reaped.append({
+                    "job_id": job.get("job_id"),
+                    "worker_pid": wpid,
+                    "owner": owner,
+                })
+    return reaped
 
 
 def cmd_resume(job_id: Optional[str] = None):
@@ -1513,10 +1570,26 @@ def cmd_resume(job_id: Optional[str] = None):
     resumed_paused = QUEUE_STORE.resume_paused(job_id=job_id)
     claim_job_id = resumed_paused.get("job_id") if resumed_paused.get("status") == "pending" else job_id
 
-    # Smart GPU Lock Self-Healing: if lock exists but no worker process is active after 30 seconds, remove it
+    # V1 fix: reap zombie leases whose worker/owner processes are both dead
+    reaped = reap_dead_leases()
+    if reaped:
+        print(json.dumps({"status": "reaped_dead_leases", "jobs": reaped}, ensure_ascii=False), file=sys.stderr)
+
+    # Smart GPU Lock Self-Healing: if lock exists but no worker process is active after 30 seconds, remove it.
+    # V2 fix: also require no recent spawn log in the last 120s, so the lock of an
+    # in-flight spawn (whose pid file is not yet written) is not deleted mid-handoff.
     if LOCK_FILE.exists():
         lock_age = time.time() - LOCK_FILE.stat().st_mtime
-        if lock_age > 30 and not active_worker_entries():
+        recent_spawn = False
+        try:
+            newest_log = max(
+                (p.stat().st_mtime for p in WORK_DIR.glob("cu-submit-bg_*.log")),
+                default=0.0,
+            )
+            recent_spawn = (time.time() - newest_log) < 120
+        except Exception:
+            recent_spawn = False
+        if lock_age > 30 and not active_worker_entries() and not recent_spawn:
             try:
                 LOCK_FILE.unlink(missing_ok=True)
             except Exception:
@@ -1552,7 +1625,6 @@ def cmd_resume(job_id: Optional[str] = None):
     try:
         result = spawn_worker(item)
     except Exception as e:
-        LOCK_FILE.unlink(missing_ok=True)
         nack = QUEUE_STORE.nack(
             claimed_job_id,
             lease_token,

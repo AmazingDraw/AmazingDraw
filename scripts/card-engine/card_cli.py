@@ -38,14 +38,15 @@ from card_cli_commands import (
     cmd_queue,
     cmd_record,
     cmd_render,
+    cmd_rerender,
     cmd_resolve,
     cmd_search,
+    cmd_storyboard,
     cmd_submit,
     cmd_workflow,
 )
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-PROMPT_TEMPLATE_PATH = SCRIPT_DIR.parent.parent / "doc" / "PROMPT_TEMPLATE.md"
 DRAW_GUIDE_PATH = SCRIPT_DIR.parent.parent / "doc" / "DRAW_GUIDE.md"
 
 SANDBOX_RULE_TEXT = """🔒 [AI 铁律 · 严禁扫库，闭环抽卡]
@@ -59,19 +60,17 @@ DOC_WARNING_TEXT = f"""
 {SANDBOX_RULE_TEXT}
 
 ⚠️ [AI 必读契约]：
-  在进行导演策划与槽位填充前，必须查阅相对路径下的核心文档（或使用 python3 card_cli.py doc <名称>）：
-  1) 提示词装配手册: doc/cli/PROMPT_TEMPLATE.md
+  导演心法与 12 槽分工已内嵌于填槽模板 guidance.notes；填槽/修改前可按需查阅（或使用 python3 card_cli.py doc <名称>）：
+  1) 高频报错避坑指南: doc/cli/CHECK_PITFALLS.md
   2) 绘图修改指南: doc/cli/DRAW_GUIDE.md
-  3) 高频报错避坑指南: doc/cli/CHECK_PITFALLS.md
 """
 
 CHAIN_DOC_WARNING_TEXT = f"""
 {SANDBOX_RULE_TEXT}
 
 ⚠️ [AI 必读契约]：
-  在进行导演策划与槽位填充前，必须查阅相对路径下的核心文档（或使用 python3 card_cli.py doc <名称>）：
-  1) 提示词装配手册: doc/cli/PROMPT_TEMPLATE.md
-  2) 高频报错避坑指南: doc/cli/CHECK_PITFALLS.md
+  导演心法与 12 槽分工已内嵌于批量模板 guidance.notes；填槽前可按需查阅高频避坑：
+  1) 高频报错避坑指南: doc/cli/CHECK_PITFALLS.md
 """
 
 
@@ -88,18 +87,19 @@ def _get_aspect_help_text():
     v_w, v_h = aspect["portrait"]
     h_w, h_h = aspect["landscape"]
     sq_w, sq_h = aspect["square"]
-    w_w, w_h = aspect["widescreen"]
     return (
         f"常用画幅预设(当前默认工作流)：portrait={v_w}x{v_h} "
-        f"landscape={h_w}x{h_h} square={sq_w}x{sq_h} widescreen={w_w}x{w_h}"
+        f"landscape={h_w}x{h_h} square={sq_w}x{sq_h}"
     )
 
 CHAIN_COMMANDS = {"chain"}
+STORYBOARD_COMMANDS = {"storyboard"}
 
 # ── shared commands ───────────────────────────────────────────────────────────
 SHARED_COMMANDS = {
     "fill", "render", "check", "submit", "archive", "record",
     "search", "progress", "resolve", "queue", "doc", "mend", "workflow",
+    "rerender",
 }
 
 
@@ -116,12 +116,40 @@ def add_shared_parsers(sub):
         default="",
         help="切换默认工作流：zi / krea / moody_moss（也可写 moody_zib_zit / krea2_turbo）。省略则只查询。",
     )
-    c_doc = sub.add_parser("doc", help="查阅提示词、绘图、避坑、命令速查或配置指南")
+    c_rerender = sub.add_parser(
+        "rerender",
+        help="基于历史卡片一键重渲（默认锁原提示词 + 原种子，不改原卡、不覆盖原图；输出自动按 R1/V1/工作流简称命名）",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+🎞️ 重渲模式 (Rerender):
+  默认锁定原卡提示词与原种子（--lock-seed），命名后缀规则：
+    · 同流同种：-R1 / -R2（Remaster 复刻精修）
+    · 同词换种：-V1 / -V2（Variant 变体，需传 --random-seed）
+    · 切换工作流：-<工作流简称>（如 -moss / -zi / -krea）
+    · 自定义后缀：--tag <后缀>
+
+  示例:
+    $ python3 card_cli.py rerender --card "三娇伏案盼"
+    $ python3 card_cli.py rerender --card "三娇伏案盼" --workflow moody_moss
+    $ python3 card_cli.py rerender --card "三娇伏案盼" --random-seed
+""",
+    )
+    c_rerender.add_argument("--card", required=True, help="历史卡片 card_id，或标题/场景/主题关键词")
+    c_rerender.add_argument("--lock-seed", action="store_true", help="锁定原卡种子（默认行为，可省略）")
+    c_rerender.add_argument("--random-seed", action="store_true", help="解绑种子，仅锁提示词用随机种子重抽（命名 -V1/-V2）")
+    c_rerender.add_argument("--seed", type=int, help="手动指定新种子（与 --random-seed 互斥）")
+    c_rerender.add_argument("--workflow", help="切换目标工作流（如 moss / moss_dual / zi / krea）；跨档位自动按横竖方适配分辨率")
+    c_rerender.add_argument("--width", type=int, help="手动覆盖输出宽度（需与 --height 同传）")
+    c_rerender.add_argument("--height", type=int, help="手动覆盖输出高度（需与 --width 同传）")
+    c_rerender.add_argument("--tag", help="自定义文件名后缀（如 v2，覆盖默认 R1/V1/工作流简称）")
+    c_rerender.add_argument("--reply-id", type=int, help="Telegram 引用回复消息 ID")
+    c_rerender.add_argument("--dry-run", action="store_true", help="仅模拟打印最终参数与命令，不入 GPU 队列")
+    c_doc = sub.add_parser("doc", help="查阅避坑、绘图、命令速查或配置文档")
     c_doc.add_argument(
         "name",
         nargs="?",
-        default="prompt",
-        help="文档类型：prompt / draw / pitfalls / commands / config（默认 prompt）；也接受 doc 下的文件名或路径（如 PROMPT_TEMPLATE.md）",
+        default="pitfalls",
+        help="文档类型：pitfalls / draw / commands / config（默认 pitfalls）；也接受 doc 下的文件名或路径（如 CHECK_PITFALLS.md）",
     )
 
     c_search = sub.add_parser(
@@ -134,10 +162,9 @@ search 只确认库内有没有。抽卡把同一词传 create/chain --scene。�
   地点  --scene 走廊       钉死命中的 label
   主题  --scene 校园       随机整库（医疗/职场/SM/日常/古风/特殊 同理）
   视角  --scene 颜射视角   随机该视角池（必须完整词；特殊视角=视角库全盲盒）
-  桥段  --trope 深喉|鱼眼|偷拍
+  桥段  --trope 深喉|鱼眼
         深喉：说明、触发词与两档机位；抽卡 --trope 深喉[:机位][:深度]，深度=全插/半插（全入/半入同义）
         鱼眼：--trope 鱼眼
-        偷拍：--trope 偷拍[:低位|中位|高位][:单侧|双侧|竖缝|门缝|横隙|小孔|暗框|孔隙]
   角色  --person 护士      只看 Y·V·U·L；抽卡角色仍直接 --person
   未命中                   原词照传：场景 → manual-custom（fill 必写英文 scene.keywords）；角色直接 --person
 """
@@ -147,7 +174,7 @@ search 只确认库内有没有。抽卡把同一词传 create/chain --scene。�
         help="地点列出 label；主题词或完整视角词列出对应池。抽卡原词给 create/chain 即整池随机。",
     )
     c_search.add_argument("--person", help="按关键字搜索角色库/身份库 (如 '护士', '女大学生', 'ol')；仅展示四轴粗标签(Y·V·U·L)，不暴露真实体型文本")
-    c_search.add_argument("--trope", dest="trope", help="查询特色桥段说明与触发词 (如 '深喉', '鱼眼', '偷拍', '第一人称', '第三人称', '桥段')")
+    c_search.add_argument("--trope", dest="trope", help="查询特色桥段说明与触发词 (如 '深喉', '鱼眼', '第一人称', '第三人称', '桥段')")
 
     c_resolve = sub.add_parser("resolve", help="resolver 联合解析，输出 fill-ready 字段")
     c_resolve.add_argument("--scene-library", default="general_scenes", help="场景库名")
@@ -235,7 +262,7 @@ TROPE_ARG_HELP = (
     "指定特色桥段。不带值：全部桥段随机。"
     "带值：深喉 / 深喉:第一人称 / 深喉:第一人称:全插 / 深喉:半插（全入/半入同义；深度锁死，其余轴仍随机）；"
     "鱼眼；"
-    "偷拍 / 偷拍[:低位|中位|高位][:单侧|双侧|竖缝|门缝|横隙|小孔|暗框|孔隙]。"
+    "偷拍 / 偷拍[:低位|中位|高位][:单侧|双侧|竖缝|门缝]。"
 )
 
 PERSPECTIVE_TIPS_TEXT = """[tip] 技巧：自带视角特定场景精准命中（视角场景免疫外部裸露指令，只认自身允许的裸露档位）
@@ -250,7 +277,7 @@ CREATE_EPILOG = f"""
 
 常规单卡交互流 (Normal Mode Workflow):
   R1. create --user-input "用户原始要求"  -> 创建卡面骨架（--user-input 必传；--person 支持明星中文名、库内预设或库外自由身份如「暗房女冲洗师」；素人卡默认开启四轴体型盲盒：单人 {{{{BODY}}}} / 多人 {{{{BODY:1}}}} 等）
-  R2. 导演决策            -> AI 先深读骨架信息（含四轴档位 Y·V·U·L），再进行 8 维创意决策
+  R2. 导演决策            -> AI 先深读骨架信息（含四轴档位 Y·V·U·L），再做中文导演构思（intent / 光影 / 风格基调）
   R3. fill→options→描述  -> 先 fill 导演/槽位（勿填 body_shape，由引擎盲盒托管）；再 options --auto 抽动态方向；再为 2–8/9 写 direction_descriptions（见 options --help）
   R4. 渲染与展示          -> render → present --json 取结构化数据，AI 严格按 DRAW_GUIDE.md 格式输出
   R5. 交互修改循环        -> 依据用户指令进行 AI 动作响应（注：精修中统一使用 text_template 输出选项，出图时才使用 compact_template）：
@@ -265,7 +292,7 @@ CREATE_EPILOG = f"""
 
 🎬 导演摘要（常规模式 present 顶部摘要）：
   - summary_display 由 theme_zh、人物及 director 各中文短标签组成，排除标点后总纯字数 ≤36 字。
-  - theme_zh 填 4~6 字情绪主题短标签；style_recipe_zh / lighting_palette_zh / pose_direction_zh 等各填 4~8 字，严禁长句。
+  - theme_zh 填 4~8 字情绪主题短标签；style_recipe_zh / lighting_palette_zh 各填 4~8 字，严禁长句。
 
 """
 
@@ -275,7 +302,7 @@ CHAIN_EPILOG = f"""
 
 批量连抽导演流 (Chain Mode Workflow):
   C1. chain --count N --user-input "用户原始要求"  -> 创建 N 张卡骨架并返回 card_id与模板路径（可选传 --person/--scene；素人卡默认开启四轴体型盲盒：单人 {{{{BODY}}}} / 多人 {{{{BODY:1}}}} 等；--user-input 必传，落卡供约束解析）
-  C2. 逐张决策             -> AI 先深读骨架与模板中的四轴档位 Y·V·U·L，再逐张进行 8 维创意决策
+  C2. 逐张决策             -> AI 先深读骨架与模板中的四轴档位 Y·V·U·L，再逐张做中文导演构思（intent / 光影 / 风格基调）
   C3. 逐张一次 fill        -> 每张卡只用一次 fill（勿拆 --phase）：--json-file / --json 一次写齐 director+slots+elevation+theme_zh（勿填 body_shape，由引擎盲盒托管）
   C4. 逐张 resume         -> 运行 python3 card_cli.py chain --resume <card_id> 自动进行 render -> check -> autofix -> submit --confirm
   C5. 修复 mend           -> check 失败时: python3 card_cli.py mend --card <id> --set <field> --value "<新值>"（如需更换盲盒体型用 --reroll-body），再回到 C4
@@ -299,11 +326,11 @@ def add_single_parsers(sub):
     c_create.add_argument("--person", help="指定人物：明星中文名（celebrity 模式）/ 素人库内预设（如 护士/OL/女大学生/孕妇）/ 库外自由身份（如 暗房冲洗师/机车女/茶道师，原样传入即可，引擎自动走自由体型盲盒）。注意：严禁使用通用词「素人」，必须具体到职业/身份。")
     c_create.add_argument("--workflow", help="指定 workflow config")
     c_create.add_argument("--size", help="画幅，如 768x1024（优先级高于 --aspect）")
-    c_create.add_argument("--aspect", choices=["portrait", "landscape", "square", "widescreen"], help=aspect_help)
+    c_create.add_argument("--aspect", choices=["portrait", "landscape", "square"], help=aspect_help)
     c_create.add_argument("--seed", type=int, help="固定 seed")
     c_create.add_argument("--profile", default="default", help="预设配置名（见 amateurs.json profiles；默认根据身份或体型偏好自动匹配，未指定才随机）")
     c_create.add_argument("--user-input", help="用户原始要求（运行时强制必传，落卡供约束解析；不传则报错）")
-    c_create.add_argument("--bundle", nargs="?", const="auto", default=None, metavar="SECTIONS", help="覆盖场景自动词库。默认按场景标签自动挂 1 条可选提示词。不带值：按当前场景扩一圈相关章节；带值：同 cu-template-bundle.py --sections")
+    c_create.add_argument("--bundle", nargs="?", const="auto", default=None, metavar="SECTIONS", help="覆盖场景自动词库。默认按场景标签自动挂 1 条可选提示词。不带值：按当前场景扩一圈相关章节；带值：同 template_bundle.py --sections")
     c_create.add_argument("--no-bundle", action="store_true", dest="no_bundle", help="关闭场景自动词库（也不加载 --bundle）")
     c_create.add_argument("--no-blind", action="store_true", help="关闭体型盲盒（降级为传统明文 slots.body_shape）")
     c_create.add_argument("--stage", dest="stage", help="显式指定角色阶段 Y1~Y5（多人卡支持逗号分隔如 'Y5,Y2'）")
@@ -318,7 +345,7 @@ def add_single_parsers(sub):
 
     FILL_EPILOG = """
 📦 体型盲盒规则（默认开启）：
-  - 素人卡（单人与多人）默认启用四轴体型盲盒：slots.body_shape 由引擎托管为占位符（单人 "{{BODY}}"、多人 "{{BODY:1}}" 等），AI 仅根据骨架/模板中的四轴粗标签（阶段 Y · 身材 V · 奶量 U · 私密 L）搭配服饰与姿态，严禁填写或覆盖 body_shape，也不要在 clothing/pose 中越权描写胸部尺寸。
+  - 素人卡（单人与多人）默认启用四轴体型盲盒：slots.body_shape 由引擎托管为占位符（单人 "{{BODY}}"、多人 "{{BODY:1}}" 等）；躯体体型、胸型尺寸、私密特征与基础肤色均由引擎自动填充，AI 仅需参考骨架/模板中的四轴档位（阶段 Y · 身材 V · 奶量 U · 私密 L）专注构思其他槽位。
 """
     c_fill = sub.add_parser(
         "fill",
@@ -391,8 +418,8 @@ AI 必须在 --auto 之后立刻为每个动态方向（2/3/4/5/7/8）补写具�
 方向 9（纹身）的必须步骤：
   → 必须为方向 9（纹身）设计具体的修改方案（严禁偷懒使用“已有纹身/保持现状/重新设计”等占位词）。
   → 如果是首次生成：先运行词库工具设计具体图案，填入 slots 并更新方向 9 描述：
-    # cwd=skill 根：scripts/gpu-pipeline/...；cwd=scripts/card-engine：../gpu-pipeline/...
-    python3 scripts/gpu-pipeline/cu-template-bundle.py --sections "tattoo:图案速查|皮肤融合|锁定表"
+    # cwd=skill 根：scripts/card-engine/...；cwd=scripts/card-engine：template_bundle.py
+    python3 scripts/card-engine/template_bundle.py --sections "tattoo:图案速查|皮肤融合|锁定表" --sample 10
     card_cli.py fill --card <id> --tattoo "<英文具体纹身描述>"
     card_cli.py patch --card <id> --set direction_descriptions.9 --value "<具体中文描述（如：在锁骨下方设计一个极简的黑线描小蝴蝶纹身，翅膀边缘带着微红，汗湿后显得特别妖艳）>"
   → 如果是多轮交互：必须基于当前纹身，设计具体的替换/改变建议：
@@ -482,8 +509,8 @@ AI 必须在 --auto 之后立刻为每个动态方向（2/3/4/5/7/8）补写具�
 
 主人发送数字 9（纹身）后 — 必须执行，严禁跳过:
 
-  Step 1 - 加载纹身词库（cwd=skill 根用下方路径；cwd=scripts/card-engine 则改为 ../gpu-pipeline/...）:
-    python3 scripts/gpu-pipeline/cu-template-bundle.py --sections "tattoo:图案速查|皮肤融合|锁定表"
+  Step 1 - 加载纹身词库（cwd=skill 根用下方路径；cwd=scripts/card-engine 则直接用 template_bundle.py）:
+    python3 scripts/card-engine/template_bundle.py --sections "tattoo:图案速查|皮肤融合|锁定表" --sample 10
   Step 2 - 设计纹身:    根据词库返回内容，结合 context.person 和 context.scene，用英文设计纹身（图案/位置/颜色/风格）
   Step 3 - 写入 slot:   card_cli.py fill --card <id> --tattoo "<英文纹身描述>"
   Step 4 - 更新描述:    card_cli.py patch --card <id> --set direction_descriptions.9 --value "<中文：图案+位置+颜色+风格>"
@@ -550,6 +577,7 @@ AI 必须在 --auto 之后立刻为每个动态方向（2/3/4/5/7/8）补写具�
     c_direct.add_argument("--width", type=int, help="强制输出图像宽度")
     c_direct.add_argument("--height", type=int, help="强制输出图像高度")
     c_direct.add_argument("--workflow", help="强制指定 ComfyUI 工作流")
+    c_direct.add_argument("--seed", type=int, help="固定渲染种子（不传则随机）")
     c_direct.add_argument("--reply-id", type=int, help="Telegram 引用回复消息 ID")
     c_direct.add_argument("--user-input", help="用户原始输入")
     c_direct.add_argument("--dry-run", action="store_true", help="模拟提交，仅输出最终构建的命令行，不进行实际入队渲染")
@@ -575,7 +603,7 @@ def add_chain_parsers(sub):
     c_chain.add_argument("--dry-run", action="store_true", help="配合 --resume 使用：仅跑 render→check→autofix 全流程校验，不提交 GPU 队列（测试/审查用）")
 
     c_chain.add_argument("--user-input", help="用户原始要求（运行时强制必传，落卡供约束解析；chain --resume 豁免；不传则报错）")
-    c_chain.add_argument("--bundle", nargs="?", const="auto", default=None, metavar="SECTIONS", help="覆盖场景自动词库。默认按场景标签自动挂 1 条可选提示词。不带值：按当前场景扩一圈相关章节；带值：同 cu-template-bundle.py --sections")
+    c_chain.add_argument("--bundle", nargs="?", const="auto", default=None, metavar="SECTIONS", help="覆盖场景自动词库。默认按场景标签自动挂 1 条可选提示词。不带值：按当前场景扩一圈相关章节；带值：同 template_bundle.py --sections")
     c_chain.add_argument("--no-bundle", action="store_true", dest="no_bundle", help="关闭场景自动词库")
     c_chain.add_argument("--no-blind", action="store_true", help="关闭体型盲盒（降级为传统明文 slots.body_shape）")
     c_chain.add_argument("--stage", dest="stage", help="显式指定角色阶段 Y1~Y5（多人卡支持逗号分隔如 'Y5,Y2'）")
@@ -587,6 +615,83 @@ def add_chain_parsers(sub):
         default=None,
         help=TROPE_ARG_HELP,
     )
+
+
+# ── parser builders: storyboard ───────────────────────────────────────────────
+def add_storyboard_parsers(sub):
+    """第五种顶层模式：分镜模式（Storyboard Mode）。"""
+    c_sb = sub.add_parser(
+        "storyboard",
+        help="分镜模式（第五种模式）：锁定场景/角色/种子/光影，3/6/9 格连续讲完一个故事，先确认再出图",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sb_sub = c_sb.add_subparsers(dest="sb_action", required=True)
+
+    sb_init = sb_sub.add_parser("init", help="初始化分镜（全新起盘或从旧卡提取锚点；旧卡仅作参考，不占第 1 格）")
+    sb_init.add_argument("--from-card", dest="from_card", help="（可选）从已有旧卡提取绑定锚点（不占第 1 格），支持传 card_id 或展示标题（如 人物 · 场景 · 主题）")
+    sb_init.add_argument("--frames", type=int, choices=[3, 6, 9], default=3, help="分镜总格数：3 / 6 / 9（默认 3）")
+    sb_init.add_argument("--user-input", dest="user_input", default="", help="用户原始故事/风格要求")
+    sb_init.add_argument("--title", default="", help="分镜故事总标题（中文）")
+    sb_init.add_argument("--seed", type=int, default=None, help="（可选）显式指定锁定 seed")
+    sb_init.add_argument("--lock-strategy", dest="lock_strategy", default="face_lock", help="锁脸策略：face_lock（默认，后处理锁脸 + 逐格 +0/+1/… seed 偏移）/ lora_lock（明星模式锁 LoRA、每格自动换种子）")
+    sb_init.add_argument("--base-outfit", dest="base_outfit", default=None, help="（可选）覆盖全组基准服装英文描述")
+    # 全新起盘透传参数
+    sb_init.add_argument("--mode", choices=["celebrity", "amateur"], default="amateur", help="全新起盘模式（默认 amateur）")
+    sb_init.add_argument("--scene", help="（可选，全新起盘）指定场景")
+    sb_init.add_argument("--person", help="（可选，全新起盘）指定人物/角色")
+    sb_init.add_argument("--profile", default="default", help="（可选，全新起盘）指定体型预设")
+    sb_init.add_argument("--workflow", default=None, help="（可选，全新起盘）指定工作流")
+    sb_init.add_argument("--aspect", default=None, help="（可选，全新起盘）画幅预设 2:3 / 3:2 / 1:1")
+    sb_init.add_argument("--width", type=int, default=None, help="（可选，全新起盘）显式宽度")
+    sb_init.add_argument("--height", type=int, default=None, help="（可选，全新起盘）显式高度")
+    sb_init.add_argument("--bundle", nargs="?", const="auto", default=None, help="（可选，全新起盘）场景词库")
+    sb_init.add_argument("--no-bundle", action="store_true", dest="no_bundle", help="关闭场景自动词库")
+    sb_init.add_argument("--no-blind", action="store_true", dest="no_blind", help="关闭体型盲盒")
+    sb_init.add_argument("--stage", dest="stage", default=None, help="显式指定角色阶段 Y1~Y5")
+    sb_init.add_argument("--trope", dest="trope", nargs="?", const="*", default=None, help=TROPE_ARG_HELP)
+
+    sb_plan = sb_sub.add_parser("plan", help="写入 N 格分镜大纲并输出强制确认表（进入 awaiting_confirm）")
+    sb_plan.add_argument("--id", required=True, help="storyboard_id")
+    sb_plan.add_argument("--plan-file", dest="plan_file", help="分镜大纲 JSON 文件路径")
+    sb_plan.add_argument("--plan-json", dest="plan_json", help="分镜大纲 JSON 字符串")
+
+    sb_show = sb_sub.add_parser("show", help="查看分镜确认表或原始清单")
+    sb_show.add_argument("--id", required=True, help="storyboard_id")
+    sb_show.add_argument("--json", action="store_true", help="输出原始 JSON")
+
+    sb_edit = sb_sub.add_parser("edit", help="修改全局参数或单格大纲（修改后重置为 awaiting_confirm）")
+    sb_edit.add_argument("--id", required=True, help="storyboard_id")
+    sb_edit.add_argument("--frame", type=int, default=None, help="要修改的格号 1..N")
+    sb_edit.add_argument("--patch-file", dest="patch_file", help="修改补丁 JSON 文件路径")
+    sb_edit.add_argument("--patch-json", dest="patch_json", help="修改补丁 JSON 字符串")
+    sb_edit.add_argument("--frames", type=int, choices=[3, 6, 9], default=None, help="调整总格数（3/6/9）")
+    sb_edit.add_argument("--seed", type=int, default=None, help="更换锁定 seed")
+    sb_edit.add_argument("--title", default=None, help="修改分镜总标题")
+    sb_edit.add_argument("--base-outfit", dest="base_outfit", default=None, help="修改基准服装")
+
+    sb_confirm = sb_sub.add_parser("confirm", help="用户确认分镜核心内容后放行（awaiting_confirm -> confirmed）")
+    sb_confirm.add_argument("--id", required=True, help="storyboard_id")
+
+    sb_prep = sb_sub.add_parser("prepare-fill", help="导出 N 格批量填槽模板 JSON（须已 confirm）")
+    sb_prep.add_argument("--id", required=True, help="storyboard_id")
+
+    sb_run = sb_sub.add_parser("run", help="批量建卡、全格预检并顺序提交 ComfyUI（须已 confirm）")
+    sb_run.add_argument("--id", required=True, help="storyboard_id")
+    sb_run.add_argument("--fill-file", dest="fill_file", help="批量填槽 JSON 文件路径")
+    sb_run.add_argument("--fill-json", dest="fill_json", help="批量填槽 JSON 字符串")
+    sb_run.add_argument("--dry-run", action="store_true", dest="dry_run", help="仅跑全格建卡/渲染/校验，不提交 GPU 队列")
+    sb_run.add_argument("--keep-failed-cards", action="store_true", dest="keep_failed_cards", help="预检失败时保留半成品卡用于排查（默认自动清理）")
+
+    sb_retry = sb_sub.add_parser("retry", help="单格返工：仅重做指定第 k 格，其余格位不变")
+    sb_retry.add_argument("--id", required=True, help="storyboard_id")
+    sb_retry.add_argument("--frame", type=int, required=True, help="要返工的格号 1..N")
+    sb_retry.add_argument("--fill-file", dest="fill_file", help="单格填槽 JSON 文件路径")
+    sb_retry.add_argument("--fill-json", dest="fill_json", help="单格填槽 JSON 字符串")
+    sb_retry.add_argument("--jitter-seed", action="store_true", dest="jitter_seed", help="仅对该格微调 seed 打破构图惯性")
+    sb_retry.add_argument("--dry-run", action="store_true", dest="dry_run", help="仅校验不提交 GPU 队列")
+
+    sb_status = sb_sub.add_parser("status", help="查看分镜整体状态与各格进度")
+    sb_status.add_argument("--id", required=True, help="storyboard_id")
 
 
 # ── command dispatch ──────────────────────────────────────────────────────────
@@ -606,6 +711,8 @@ COMMANDS = {
     "direct": cmd_direct,
     # chain-only
     "chain": cmd_chain,
+    # storyboard-only
+    "storyboard": cmd_storyboard,
     # shared
     "mend": cmd_mend,
     "progress": cmd_progress,
@@ -614,6 +721,7 @@ COMMANDS = {
     "doc": cmd_doc,
     "search": cmd_search,
     "workflow": cmd_workflow,
+    "rerender": cmd_rerender,
 }
 
 
@@ -631,14 +739,14 @@ def build_parser(command_set, description):
 
   ① 批量连抽模式 (Chain Batch Mode):
     $ python3 card_cli.py chain --count <数量> --user-input "<用户原始要求>"
-    → AI 导演逐张深读骨架 JSON，做 8 维创意决策
+    → AI 导演逐张深读骨架 JSON，先做中文导演构思再填英文槽位
     → 逐张一次 fill 导入槽位（--json-file 一次写齐，勿拆 --phase）
     → $ python3 card_cli.py chain --resume <id> (自动 render -> check -> autofix -> submit)
     → check 失败时: $ python3 card_cli.py mend --card <id> --set <field> --value "<值>" 修改后回到 resume
 
   ② 常规单抽模式 (Normal Single Mode):
     $ python3 card_cli.py create --user-input "<用户原始要求>" [--person <角色>] [--scene <场景>]
-    → 根据建卡骨架，AI导演深读并进行 8 维创意决策
+    → 根据建卡骨架，AI 导演先做中文导演构思再填英文槽位
     → $ python3 card_cli.py fill --card <id> --json '{"subject":..., "director":..., "slots":...}'   # 先填导演/槽位
     → $ python3 card_cli.py options --card <id> --auto                                         # 再抽动态方向
     → 为方向 2–8/9 写 direction_descriptions（patch/fill，见 options --help）
@@ -655,6 +763,14 @@ def build_parser(command_set, description):
   ④ 英文直投模式 (Direct Raw Mode):
     $ python3 card_cli.py direct --prompt "<英文提示词>" [--person <中文人物>] [--scene <中文场景>] [--theme <中文主题>] [--narrative <中文叙事>] [--lighting <中文光影>] [--style <中文风格>]
     → 绕过卡片引擎校验，以 raw prompt 投递 GPU。`--prompt` 为唯一技术必填；6 个中文元数据推荐提供（可省略，由 LLM 提取），详见 direct --help。
+
+  ⑤ 分镜模式 (Storyboard Mode):
+    $ python3 card_cli.py storyboard init [--from-card <旧卡ID>] [--frames 3|6|9] --user-input "<故事要求>"
+    → $ python3 card_cli.py storyboard plan --id <sb_id> --plan-file <plan.json>   # 强制展示分镜确认表，等用户确认
+    → $ python3 card_cli.py storyboard confirm --id <sb_id>                        # 用户确认后才允许放行
+    → $ python3 card_cli.py storyboard prepare-fill --id <sb_id>                   # 导出 N 格批量填槽模板
+    → $ python3 card_cli.py storyboard run --id <sb_id> --fill-file <fill.json>    # 全格预检通过后批量入队
+    → 单格返工: $ python3 card_cli.py storyboard retry --id <sb_id> --frame <k> [--jitter-seed] --fill-file <f.json>
 """
     )
     sub = p.add_subparsers(dest="command", required=True)
@@ -663,6 +779,8 @@ def build_parser(command_set, description):
         add_single_parsers(sub)
     if command_set & CHAIN_COMMANDS:
         add_chain_parsers(sub)
+    if command_set & STORYBOARD_COMMANDS:
+        add_storyboard_parsers(sub)
     if command_set & SHARED_COMMANDS:
         add_shared_parsers(sub)
     return p
@@ -670,8 +788,8 @@ def build_parser(command_set, description):
 
 def build_unified_parser():
     return build_parser(
-        SINGLE_COMMANDS | CHAIN_COMMANDS | SHARED_COMMANDS,
-        "抽卡引擎统一 CLI（single / chain / shared）",
+        SINGLE_COMMANDS | CHAIN_COMMANDS | STORYBOARD_COMMANDS | SHARED_COMMANDS,
+        "抽卡引擎统一 CLI（single / chain / storyboard / shared）",
     )
 
 

@@ -175,7 +175,7 @@ html.light-mode .chat-mode-btn.active {
   color: var(--color-primary);
 }
 .poetry-box #btn-play-poetry:hover {
-  background: var(--color-primary);
-  color: var(--text-on-primary);
-  transform: scale(1.06);
+  background: rgba(127, 127, 127, 0.12);
+  color: var(--text-bright);
+  opacity: 1;
 }

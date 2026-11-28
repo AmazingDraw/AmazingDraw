@@ -28,7 +28,7 @@
 3. 逐张 `chain --resume <id>`：render → check → autofix → submit（引擎串行，勿并行 resume）
 4. check 失败：`mend` 改字段后再 resume
 
-细节与避坑见「命令速查」和 Agent 侧 `PROMPT_TEMPLATE` / `CHECK_PITFALLS`。出图后回 **卡片工作台** 看预览、处理队列即可。
+细节与避坑见「命令速查」和 Agent 侧填槽模板 `guidance.notes` / `CHECK_PITFALLS`。出图后回 **卡片工作台** 看预览、处理队列即可。
 
 ---
 

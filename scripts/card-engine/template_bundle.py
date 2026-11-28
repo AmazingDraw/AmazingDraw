@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-cu-template-bundle.py — 结构化 JSON 词库打包加载器（v3.0）
+template_bundle.py — 结构化 JSON 词库打包加载器（v3.0）
 ===========================================================
 整合并过滤 AI 组装 Prompt 所需的各类组件模板（饰品、宠物、纹身），
 不包含具体的场景数据库（场景由卡片引擎前端/配置库主导）。
@@ -8,14 +8,14 @@ cu-template-bundle.py — 结构化 JSON 词库打包加载器（v3.0）
 
 使用示例：
   ① 无场景兜底（甜美/项链/耳饰/眼镜）。create/chain 的 `--bundle auto` 不走这里，而走场景路由：
-    python3 cu-template-bundle.py --auto
+    python3 scripts/card-engine/template_bundle.py --auto
 
-  ② 精准定向提取（按需拉取指定文件的指定章节）：
-    python3 cu-template-bundle.py --sections "tattoo:图案速查|皮肤融合,pets:猫"
+  ② 精准定向提取（按需拉取指定文件的指定章节；可加 --sample N 对大表格按类随机抽样）：
+    python3 scripts/card-engine/template_bundle.py --sections "tattoo:图案速查|皮肤融合,pets:猫" --sample 10
     → 返回：定向过滤后的章节内容
 
   ③ 仅返回词库索引（轻量化导航目录）：
-     python3 cu-template-bundle.py --index-only
+     python3 scripts/card-engine/template_bundle.py --index-only
      → 返回：所有可用 JSON 组件的章节标题索引
 
 # ═══════════════════════════════════════════════════════════════
@@ -38,6 +38,8 @@ cu-template-bundle.py — 结构化 JSON 词库打包加载器（v3.0）
 
 import json
 import argparse
+import random
+import re
 from pathlib import Path
 
 # ─── 路径配置 ────────────────────────────────────────────────
@@ -177,6 +179,92 @@ def auto_pick_sections(all_sections: dict) -> dict:
     return result
 
 
+_MD_TABLE_SEP_RE = re.compile(r"^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$")
+
+
+def _sample_table_rows(rows: list, limit: int, rng: random.Random) -> list:
+    """对大表格行优先按最后一列类别分层轮询抽样，覆盖尽量多的类别；无类别列时均匀抽样。"""
+    if len(rows) <= limit:
+        return rows
+    groups = {}
+    for row in rows:
+        cols = [c.strip() for c in row.strip().strip("|").split("|")]
+        cat = cols[-1] if len(cols) >= 4 else ""
+        groups.setdefault(cat, []).append(row)
+    # 存在有意义的分组（至少 2 个不同类别且至少有 1 组含多条）时走分层轮询
+    if len(groups) >= 2 and any(len(v) > 1 for v in groups.values()):
+        keys = list(groups.keys())
+        rng.shuffle(keys)
+        for k in keys:
+            rng.shuffle(groups[k])
+        picked = []
+        idx = 0
+        while len(picked) < limit:
+            progressed = False
+            for k in keys:
+                if idx < len(groups[k]):
+                    picked.append(groups[k][idx])
+                    progressed = True
+                    if len(picked) >= limit:
+                        break
+            if not progressed:
+                break
+            idx += 1
+        return picked
+    return rng.sample(rows, limit)
+
+
+def sample_markdown_tables(content: str, limit: int, rng: random.Random) -> str:
+    """仅对超过 limit 行的 Markdown 表格做抽样，短表格与非表格规则文本原样保留。"""
+    if not isinstance(content, str) or limit <= 0:
+        return content
+    lines = content.splitlines()
+    out = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        if (
+            i + 1 < n
+            and lines[i].lstrip().startswith("|")
+            and _MD_TABLE_SEP_RE.match(lines[i + 1])
+        ):
+            header = lines[i]
+            sep = lines[i + 1]
+            j = i + 2
+            rows = []
+            while j < n and lines[j].lstrip().startswith("|"):
+                rows.append(lines[j])
+                j += 1
+            out.append(header)
+            out.append(sep)
+            if len(rows) > limit:
+                sampled = _sample_table_rows(rows, limit, rng)
+                out.extend(sampled)
+                out.append(f"> （已从 {len(rows)} 条中按类随机抽样 {len(sampled)} 条；去掉 --sample 可看全量）")
+            else:
+                out.extend(rows)
+            i = j
+        else:
+            out.append(lines[i])
+            i += 1
+    return "\n".join(out)
+
+
+def apply_sample_to_sections(sections_by_file: dict, limit: int, rng: random.Random) -> dict:
+    if not limit or limit <= 0 or not isinstance(sections_by_file, dict):
+        return sections_by_file
+    out = {}
+    for fname, sec_map in sections_by_file.items():
+        if isinstance(sec_map, dict):
+            out[fname] = {
+                sname: sample_markdown_tables(content, limit, rng) if isinstance(content, str) else content
+                for sname, content in sec_map.items()
+            }
+        else:
+            out[fname] = sec_map
+    return out
+
+
 def main():
     p = argparse.ArgumentParser(description="词库一键加载")
     mode = p.add_mutually_exclusive_group()
@@ -186,6 +274,10 @@ def main():
                       help="按需加载章节: '文件前缀:关键词|关键词,...'")
     mode.add_argument("--index-only", action="store_true",
                       help="仅返回章节索引（标题），不含内容")
+    p.add_argument("--sample", type=int, default=0,
+                   help="对超过 N 行的大表格按类随机抽样 N 条（短规则节完整保留；默认 0 不抽样）")
+    p.add_argument("--seed", type=int, default=None,
+                   help="配合 --sample 使用的可选随机种子")
     args = p.parse_args()
 
     result = {}
@@ -215,6 +307,10 @@ def main():
         result["sections"] = filter_sections(all_sections, args.sections)
     else:
         result["sections"] = all_sections  # 仅索引
+
+    if args.sample and args.sample > 0 and (args.sections or args.auto):
+        rng = random.Random(args.seed)
+        result["sections"] = apply_sample_to_sections(result["sections"], args.sample, rng)
 
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

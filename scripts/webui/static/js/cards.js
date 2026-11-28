@@ -762,7 +762,7 @@ async function selectCard(cardId) {
     const titleElem = document.getElementById("chat-active-card-title");
     const person = card.subject?.display_name || "未知人物";
     const scene = card.scene?.name || "随机场景";
-    const theme = card.theme_zh || card._render_output?.meta_theme || "";
+    const theme = card._render_output?.meta_theme || card.theme_zh || "";
 
     if (titleElem) {
       const themePart = theme ? ` · ${escapeHtml(theme)}` : "";

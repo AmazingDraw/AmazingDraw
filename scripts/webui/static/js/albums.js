@@ -384,11 +384,96 @@ function _createAlbumTile(card, { realAlbum, isFavorites, favoriteIds }) {
   return tile;
 }
 
+function _createStoryboardGroupEl(sbId, groupCards, tileOpts) {
+  const sorted = [...groupCards].sort((a, b) => {
+    const fa = Number(a.storyboard?.frame_index || 999);
+    const fb = Number(b.storyboard?.frame_index || 999);
+    return fa - fb;
+  });
+  const first = sorted[0] || {};
+  const sbMeta = first.storyboard || {};
+  const title = sbMeta.title_zh || `${first.person || "角色"} · ${first.scene || "分镜"}`;
+  const total = Number(sbMeta.frame_total || sorted.length);
+  const sub = [first.person, first.scene].filter(Boolean).join(" · ");
+
+  const collapsedMap = state.albumCollapsedStoryboards || (state.albumCollapsedStoryboards = {});
+  const isCollapsed = Boolean(collapsedMap[sbId]);
+
+  const wrap = document.createElement("section");
+  wrap.className = `album-storyboard-group${isCollapsed ? " is-collapsed" : ""}`;
+  wrap.setAttribute("data-storyboard-id", sbId);
+
+  const header = document.createElement("div");
+  header.className = "album-storyboard-header";
+  header.innerHTML = `
+    <div class="album-storyboard-heading">
+      <span class="album-storyboard-badge"><i class="fa-solid fa-film" aria-hidden="true"></i> 分镜</span>
+      <strong class="album-storyboard-title"></strong>
+      <span class="album-storyboard-sub"></span>
+      <span class="album-storyboard-count">${sorted.length}/${total} 格</span>
+    </div>
+    <button type="button" class="album-storyboard-toggle" aria-expanded="${!isCollapsed}">
+      <i class="fa-solid fa-chevron-${isCollapsed ? "right" : "down"}" aria-hidden="true"></i>
+      <span>${isCollapsed ? "展开" : "收起"}</span>
+    </button>
+  `;
+  header.querySelector(".album-storyboard-title").textContent = title;
+  header.querySelector(".album-storyboard-sub").textContent = sub ? `· ${sub}` : "";
+
+  const strip = document.createElement("div");
+  strip.className = "album-storyboard-strip";
+  sorted.forEach((card) => {
+    strip.appendChild(_createAlbumTile(card, tileOpts));
+  });
+
+  header.addEventListener("click", () => {
+    const next = !Boolean(collapsedMap[sbId]);
+    collapsedMap[sbId] = next;
+    wrap.classList.toggle("is-collapsed", next);
+    const btn = header.querySelector(".album-storyboard-toggle");
+    if (btn) {
+      btn.setAttribute("aria-expanded", String(!next));
+      btn.innerHTML = `<i class="fa-solid fa-chevron-${next ? "right" : "down"}" aria-hidden="true"></i><span>${next ? "展开" : "收起"}</span>`;
+    }
+  });
+
+  wrap.appendChild(header);
+  wrap.appendChild(strip);
+  return wrap;
+}
+
+let _albumGroupToggleBound = false;
+
 function renderAlbumGrid(opts = {}) {
   const grid = document.getElementById("album-grid");
   const title = document.getElementById("album-header-title");
   const info = document.getElementById("album-sidebar-info");
   if (!grid) return;
+
+  if (typeof state.albumGroupStoryboards !== "boolean") {
+    let saved = null;
+    try {
+      saved = localStorage.getItem("album_group_storyboards");
+    } catch (_) {}
+    state.albumGroupStoryboards = saved === "0" || saved === "false" ? false : true;
+  }
+  const groupBtn = document.getElementById("btn-album-group-storyboard");
+  if (groupBtn && !_albumGroupToggleBound) {
+    _albumGroupToggleBound = true;
+    groupBtn.addEventListener("click", () => {
+      state.albumGroupStoryboards = !state.albumGroupStoryboards;
+      try {
+        localStorage.setItem("album_group_storyboards", state.albumGroupStoryboards ? "1" : "0");
+      } catch (_) {}
+      groupBtn.classList.toggle("is-active", state.albumGroupStoryboards);
+      groupBtn.setAttribute("aria-pressed", String(state.albumGroupStoryboards));
+      renderAlbumGrid({ preserveScroll: false });
+    });
+  }
+  if (groupBtn) {
+    groupBtn.classList.toggle("is-active", state.albumGroupStoryboards);
+    groupBtn.setAttribute("aria-pressed", String(state.albumGroupStoryboards));
+  }
 
   if (!_albumScrollBound) {
     _albumScrollBound = true;
@@ -401,7 +486,7 @@ function renderAlbumGrid(opts = {}) {
       if (grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 260) {
         _albumAutoLoading = true;
         state.albumLimit = currentLimit + computeSmartAlbumBatch(grid);
-        renderAlbumGrid({ append: true });
+        renderAlbumGrid({ append: !state.albumGroupStoryboards, preserveScroll: state.albumGroupStoryboards });
         setTimeout(() => {
           _albumAutoLoading = false;
         }, 180);
@@ -425,13 +510,14 @@ function renderAlbumGrid(opts = {}) {
   const realAlbum = (state.albums || []).some((a) => a.id === state.albumFilter);
   const isFavorites = state.albumFilter === "favorites";
   const favoriteIds = new Set(((state.albums || []).find((a) => a.id === "favorites") || {}).card_ids || []);
+  const tileOpts = { realAlbum, isFavorites, favoriteIds };
 
-  if (opts.append) {
+  if (opts.append && !state.albumGroupStoryboards) {
     const oldMore = grid.querySelector(".load-more-container");
     if (oldMore) oldMore.remove();
     const existingCount = grid.querySelectorAll(".album-tile").length;
     shown.slice(existingCount).forEach((card) => {
-      grid.appendChild(_createAlbumTile(card, { realAlbum, isFavorites, favoriteIds }));
+      grid.appendChild(_createAlbumTile(card, tileOpts));
     });
   } else {
     const prevScrollTop = opts.preserveScroll ? grid.scrollTop : 0;
@@ -444,9 +530,31 @@ function renderAlbumGrid(opts = {}) {
       grid.scrollTop = 0;
       return;
     }
-    shown.forEach((card) => {
-      grid.appendChild(_createAlbumTile(card, { realAlbum, isFavorites, favoriteIds }));
-    });
+
+    if (state.albumGroupStoryboards) {
+      const sbBuckets = new Map();
+      items.forEach((c) => {
+        const sid = c.storyboard && c.storyboard.id ? String(c.storyboard.id) : "";
+        if (!sid) return;
+        if (!sbBuckets.has(sid)) sbBuckets.set(sid, []);
+        sbBuckets.get(sid).push(c);
+      });
+      const emittedGroups = new Set();
+      shown.forEach((card) => {
+        const sid = card.storyboard && card.storyboard.id ? String(card.storyboard.id) : "";
+        if (sid && (sbBuckets.get(sid) || []).length >= 2) {
+          if (emittedGroups.has(sid)) return;
+          emittedGroups.add(sid);
+          grid.appendChild(_createStoryboardGroupEl(sid, sbBuckets.get(sid), tileOpts));
+        } else {
+          grid.appendChild(_createAlbumTile(card, tileOpts));
+        }
+      });
+    } else {
+      shown.forEach((card) => {
+        grid.appendChild(_createAlbumTile(card, tileOpts));
+      });
+    }
     grid.scrollTop = prevScrollTop;
   }
 

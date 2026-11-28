@@ -112,22 +112,23 @@ bash scripts/gpu-pipeline/comfyui-start.sh stop
 
 ### 4.1 支持的工作流（`config/workflows.json`）
 
-当前内置支持三大生产级工作流（只读基底 `scripts/card-engine/config/workflows.json`，运行期通过 `~/.amazingdraw/config.json` 的 `default_workflow` 选择）：
+当前内置支持生产级工作流（只读基底 `scripts/card-engine/config/workflows.json`，运行期通过 `~/.amazingdraw/config.json` 的 `default_workflow` 选择）：
 
-1. **Moody Moss Mix 4.1 (MOSS Image)**（默认，id: `moody_moss`，简称 `moss`）：
-   - 25 步 CFG3 DiT 架构，原生支持 Qwen 3.5 9B int8 编码器与 Flux2 VAE
-   - 工作流文件：`~/ComfyUI/workflows/Moody_Moss_Standard_25步_CFG3.json`
+1. **Moody Moss Mix 5.5 (MOSS Image)**（id: `moody_moss`，简称 `moss`；底模临时 V5.5）：
+   - 18 步 CFG3 euler/simple DiT 架构，原生支持 Qwen 3.5 9B int8 编码器与 Flux2 VAE
+   - 工作流文件：`~/ComfyUI/workflows/Moody_Moss_Standard_20步_CFG3_768x1152.json`
    - 专用 LoRA 目录：`models/loras/moss/`
+   - 双采档（id: `moody_moss_dual`，简称 `moss_dual`）：`~/ComfyUI/workflows/Moody_Moss_双采_30步_CFG3_512x768.json`（30有效步，512×768→768×1152，与 Z-Image 同分辨率）
 2. **Moody Krea 2 Mix (Krea 2 Turbo)**（id: `krea2_turbo`，简称 `krea`）：
    - 8 步 CFG1 极速成片，底模 `Moody-Krea-Mix-fp8.safetensors` + 官方标量文本编码器 `qwen3vl_4b_fp8_scaled.safetensors`
    - 工作流文件：`~/ComfyUI/workflows/Krea2_Turbo_fp8_8步_CFG1_768x1152.json`
    - 明星 LoRA 目录：`models/loras/girls_like_krea2/`
 3. **Z-Image Turbo 写真**（id: `moody_zib_zit`，简称 `zi`）：
-   - 双阶段：先 [Moody Wild Mix（ZIB Base）](https://civitai.com/models/2384856/moody-wild-mix-zibzid)，再 [Moody Pro Mix（ZIT Turbo）](https://civitai.com/models/620406/moody-pro-mix)
+   - 双阶段：先 [Moody Wild Mix（ZIB Base）](https://civitai.com/models/2384856/moody-wild-mix-zibzid)，再 [Moody Real Mix（ZIT V6 DPO）](https://civitai.com/models/621441?modelVersionId=2922447)
    - 工作流文件：`~/ComfyUI/workflows/Moody_ZIB_ZIT_20步_CFG3_512x768.json`
    - 明星 LoRA 目录：`models/loras/girls_like_zi/`（136 人）
 
-> 💡 **简称规则**：切换工作流统一使用 `zi` / `krea` / `moss`。
+> 💡 **简称规则**：切换工作流统一使用 `zi` / `krea` / `moss`；Moss 双采用 `moss_dual`。
 
 ### 4.2 工作流模型依赖
 
@@ -136,7 +137,7 @@ bash scripts/gpu-pipeline/comfyui-start.sh stop
 | 用途 | 文件 | 放置目录 | 来源 |
 | :--- | :--- | :--- | :--- |
 | 一阶段 UNET（ZIB） | `MoodyWildMix-zib-base.safetensors` | `models/diffusion_models/` | [CivitAI · Moody Wild Mix](https://civitai.com/models/2384856/moody-wild-mix-zibzid) |
-| 二阶段 UNET（ZIT） | `MoodyProMix-zit-ce.safetensors` | `models/diffusion_models/` | [CivitAI · Moody Pro Mix](https://civitai.com/models/620406/moody-pro-mix) |
+| 二阶段 UNET（ZIT） | `MoodyRealMix-zit-v6.safetensors` | `models/diffusion_models/` | [CivitAI · Moody Real Mix (ZIT V6 DPO)](https://civitai.com/models/621441?modelVersionId=2922447)（备用：`MoodyProMix-zit-ce.safetensors`） |
 | 文本编码器 | `qwen_3_4b.safetensors` | `models/text_encoders/` | [HF · Comfy-Org/Z-Image-Turbo · text_encoders](https://huggingface.co/Comfy-Org/Z-Image-Turbo/tree/main/split_files/text_encoders) |
 | VAE | `ae.safetensors` | `models/vae/` | [HF · Comfy-Org/Z-Image-Turbo · vae](https://huggingface.co/Comfy-Org/Z-Image-Turbo/tree/main/split_files/vae) |
 
@@ -144,7 +145,7 @@ bash scripts/gpu-pipeline/comfyui-start.sh stop
 
 | 用途 | 文件 | 放置目录 | 来源 |
 | :--- | :--- | :--- | :--- |
-| 扩散模型 DiT | `MoodyMossMix-fp8.safetensors` | `models/diffusion_models/` | [CivitAI · Moody Moss Mix](https://civitai.com/models/3007871/moody-moss-mix-free-download) |
+| 扩散模型 DiT | `Moody-Moss-Mix-fp8.safetensors` | `models/diffusion_models/` | [CivitAI · Moody Moss Mix](https://civitai.com/models/3007871/moody-moss-mix-free-download)（V5.5 临时；V4.1 `MoodyMossMix-fp8.safetensors` 保留） |
 | 文本编码器 | `qwen3.5_9b_int8_convrot.safetensors` | `models/text_encoders/` | [HF · Comfy-Org/MOSS-Image · text_encoders](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/text_encoders) |
 | VAE | `flux2-vae.safetensors` | `models/vae/` | [HF · Comfy-Org/MOSS-Image · vae](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/vae) |
 

@@ -316,10 +316,6 @@ def load_system_config() -> Dict[str, Any]:
             "square": {
                 "width": 640,
                 "height": 640
-            },
-            "widescreen": {
-                "width": 1088,
-                "height": 464
             }
         },
         "exposure_limit": ["half_covered", "half_nude"],
@@ -332,7 +328,6 @@ def load_system_config() -> Dict[str, Any]:
             "body_classify": True,
             "metadata": True,
         },
-        "enable_cjk_sanitization": True,
         "cloud": {
             "enabled": False,
             "image_backend": "comfy",

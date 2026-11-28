@@ -38,8 +38,11 @@ _CONTROL_AFTER_GENERATE_VALUES = frozenset({
     "randomize",
 })
 
-# LiteGraph modes: 0=ALWAYS, 2=BYPASS, 4=NEVER (muted)
-_SKIP_NODE_MODES = frozenset({2, 4})
+# LiteGraph 节点模式：0=ALWAYS（正常），2=NEVER（静音），4=BYPASS（旁路）
+# 静音与旁路节点都不进入 API 图；区别在连线：静音节点的下游连线被丢弃，旁路节点的下游改接它自己的上游（见 _bypass_upstream）
+_MODE_MUTED = 2
+_MODE_BYPASS = 4
+_SKIP_NODE_MODES = frozenset({_MODE_MUTED, _MODE_BYPASS})
 
 _WIDGET_SCALAR_TYPES = frozenset({
     "INT",
@@ -113,7 +116,7 @@ def _normalize_link_entry(
     link: Any,
     synthetic_id: int,
 ) -> Tuple[Optional[Dict[str, Any]], int]:
-    """Normalize a links[] entry to {id, origin, origin_slot, target, target_slot}.
+    """Normalize a links[] entry to {id, origin, origin_slot, target, target_slot, type}（type 可能为 None）.
 
     Supports:
       - 6+ tuple: [id, origin, origin_slot, target, target_slot, type, ...]
@@ -138,15 +141,18 @@ def _normalize_link_entry(
             "origin_slot": origin_slot,
             "target": target,
             "target_slot": target_slot,
+            "type": link.get("type"),
         }, synthetic_id
 
     if not isinstance(link, (list, tuple)) or not link:
         return None, synthetic_id
 
+    link_type = None
     if len(link) >= 6:
         link_id, origin, origin_slot, target, target_slot = (
             link[0], link[1], link[2], link[3], link[4]
         )
+        link_type = link[5]
     elif len(link) == 5:
         link_id, origin, origin_slot, target, target_slot = (
             link[0], link[1], link[2], link[3], link[4]
@@ -164,20 +170,23 @@ def _normalize_link_entry(
         "origin_slot": origin_slot,
         "target": target,
         "target_slot": target_slot,
+        "type": link_type,
     }, synthetic_id
 
 
 def _parse_links(
     ui_json: Dict[str, Any],
-) -> Tuple[Dict[Any, List[Any]], Dict[str, Dict[int, Any]]]:
+) -> Tuple[Dict[Any, List[Any]], Dict[str, Dict[int, Any]], Dict[Any, Any]]:
     """Parse workflow links.
 
     Returns:
       links_map: link_id → [origin_node_id(str), origin_slot(int)]
       by_target: target_node_id(str) → {target_slot(int) → link_id}
+      link_types: link_id → 连线类型字符串（如 "MODEL"）；4/5 元组等没有类型的连线不在其中
     """
     links_map: Dict[Any, List[Any]] = {}
     by_target: Dict[str, Dict[int, Any]] = {}
+    link_types: Dict[Any, Any] = {}
     synthetic_id = 1
     for link in ui_json.get("links") or []:
         normalized, synthetic_id = _normalize_link_entry(link, synthetic_id)
@@ -194,9 +203,11 @@ def _parse_links(
         except (TypeError, ValueError):
             continue
         links_map[link_id] = [str(origin), origin_slot_i]
+        if normalized.get("type"):
+            link_types[link_id] = normalized["type"]
         tkey = str(target)
         by_target.setdefault(tkey, {})[target_slot_i] = link_id
-    return links_map, by_target
+    return links_map, by_target, link_types
 
 
 def _link_typed_input_names(class_type: Any, object_info: Dict[str, Any]) -> List[str]:
@@ -284,21 +295,72 @@ def _map_rgthree_power_lora_widgets(
     return consumed
 
 
+def _bypass_upstream(
+    node: Dict[str, Any],
+    out_slot: int,
+    want_type: Optional[str],
+    links_map: Dict[Any, List[Any]],
+) -> Optional[List[Any]]:
+    """旁路（Bypass）节点的直通规则，与前端 graphToPrompt 一致：把输出接回自己某个已连线的输入。
+
+    优先取与输出同序号、且类型匹配的输入槽（LoraLoader 的 MODEL→model、CLIP→clip）；
+    没有则取第一个类型匹配的已连线输入；want_type 为空或 "*" 时不做类型过滤。
+    找不到可直通的输入时返回 None（调用方丢弃这条连线并告警）。
+    """
+    inputs = [i for i in (node.get("inputs") or []) if isinstance(i, dict)]
+    candidates = [
+        (idx, inp) for idx, inp in enumerate(inputs)
+        if inp.get("link") is not None and inp["link"] in links_map
+    ]
+    type_free = want_type in (None, "", "*")
+
+    def type_ok(inp: Dict[str, Any]) -> bool:
+        return type_free or inp.get("type") in (want_type, "*")
+
+    for idx, inp in candidates:
+        if idx == out_slot and type_ok(inp):
+            return links_map[inp["link"]]
+    for _, inp in candidates:
+        if type_ok(inp):
+            return links_map[inp["link"]]
+    return None
+
+
 def _follow_reroute_and_primitive(
     links_map: Dict[Any, List[Any]],
     nodes_by_id: Dict[str, Dict[str, Any]],
     link_id: Any,
+    link_types: Optional[Dict[Any, Any]] = None,
 ) -> Tuple[Optional[List[Any]], Optional[Any], List[str]]:
-    """Resolve a link to either [node_id, slot] or a primitive scalar value."""
+    """Resolve a link to either [node_id, slot] or a primitive scalar value.
+
+    沿途穿过 Reroute 与 Bypass 节点（后者用 _bypass_upstream 直通到上游）；静音节点不穿过，原样返回由调用方处理。
+    """
     warnings: List[str] = []
     if link_id not in links_map:
         return None, None, [f"missing link id {link_id}"]
     cur_id, cur_slot = links_map[link_id][0], links_map[link_id][1]
+    want_type = (link_types or {}).get(link_id)
     for _ in range(32):
         node = nodes_by_id.get(str(cur_id))
         if not node:
             return [str(cur_id), cur_slot], None, warnings
         ntype = node.get("type")
+        if node.get("mode", 0) == _MODE_BYPASS:
+            if not want_type:
+                outs = node.get("outputs") or []
+                if 0 <= cur_slot < len(outs) and isinstance(outs[cur_slot], dict):
+                    want_type = outs[cur_slot].get("type")
+            upstream = _bypass_upstream(node, cur_slot, want_type, links_map)
+            if not upstream:
+                warnings.append(
+                    f"bypassed node {cur_id} ({ntype}) has no linked input matching type "
+                    f"{want_type or '*'} for output slot {cur_slot}; link omitted"
+                )
+                return None, None, warnings
+            warnings.append(f"rewired through bypassed node {cur_id} ({ntype})")
+            cur_id, cur_slot = upstream[0], upstream[1]
+            continue
         if ntype == "Reroute":
             upstream = None
             for in_slot in node.get("inputs") or []:
@@ -342,7 +404,7 @@ def perform_workflow_conversion(
     nodes_by_id: Dict[str, Dict[str, Any]] = {
         str(n.get("id")): n for n in nodes_list if n.get("id") is not None
     }
-    links_map, by_target = _parse_links(ui_json)
+    links_map, by_target, link_types = _parse_links(ui_json)
     raw_links = ui_json.get("links") or []
     if raw_links and not links_map:
         warnings.append(
@@ -354,6 +416,7 @@ def perform_workflow_conversion(
     api_workflow: Dict[str, Any] = {}
     skipped_virtual = 0
     skipped_muted = 0
+    skipped_bypass = 0
 
     for node in nodes_list:
         node_id = str(node.get("id"))
@@ -364,7 +427,10 @@ def perform_workflow_conversion(
 
         mode = node.get("mode", 0)
         if mode in _SKIP_NODE_MODES:
-            skipped_muted += 1
+            if mode == _MODE_BYPASS:
+                skipped_bypass += 1
+            else:
+                skipped_muted += 1
             continue
 
         if class_type in _VIRTUAL_NODE_TYPES:
@@ -380,7 +446,7 @@ def perform_workflow_conversion(
             if not slot_name or link_id is None:
                 continue
             resolved, prim_val, link_warns = _follow_reroute_and_primitive(
-                links_map, nodes_by_id, link_id
+                links_map, nodes_by_id, link_id, link_types
             )
             for w in link_warns:
                 warnings.append(f"node {node_id}/{slot_name}: {w}")
@@ -497,6 +563,8 @@ def perform_workflow_conversion(
             f"skipped {skipped_virtual} virtual node(s) (Note/Reroute/Primitive/…)"
         )
     if skipped_muted:
-        warnings.append(f"skipped {skipped_muted} muted/bypass node(s) (mode 2/4)")
+        warnings.append(f"skipped {skipped_muted} muted node(s) (mode 2)")
+    if skipped_bypass:
+        warnings.append(f"skipped {skipped_bypass} bypassed node(s) (mode 4); downstream links rewired to their upstream")
 
     return api_workflow, warnings

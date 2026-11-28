@@ -338,7 +338,6 @@ const RESOLUTION_FALLBACK = {
   vertical: { width: 512, height: 768 },
   horizontal: { width: 768, height: 512 },
   square: { width: 640, height: 640 },
-  widescreen: { width: 1088, height: 464 },
 };
 
 function getPresetSize(key) {

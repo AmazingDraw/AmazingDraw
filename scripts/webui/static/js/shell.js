@@ -519,7 +519,6 @@ function initNavigation() {
     setupResPresetLinkage("settings-res-vertical-preset", "res_vertical_w", "res_vertical_h");
     setupResPresetLinkage("settings-res-horizontal-preset", "res_horizontal_w", "res_horizontal_h");
     setupResPresetLinkage("settings-res-square-preset", "res_square_w", "res_square_h");
-    setupResPresetLinkage("settings-res-widescreen-preset", "res_widescreen_w", "res_widescreen_h");
 
     // Prevent default form submission and trigger auto-save instead
     formSettingsPage.addEventListener("submit", (e) => {

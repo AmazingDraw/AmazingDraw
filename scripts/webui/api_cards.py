@@ -348,9 +348,13 @@ def extract_card_theme(card: dict, png_name: str = "") -> str:
     """列表/相册用的短主题：JSON 优先，没有再读 PNG 文件名第三段。"""
     director = card.get("director") if isinstance(card.get("director"), dict) else {}
     render = card.get("render") if isinstance(card.get("render"), dict) else {}
+    render_out = card.get("_render_output") if isinstance(card.get("_render_output"), dict) else {}
     constraints = card.get("constraints") if isinstance(card.get("constraints"), dict) else {}
+    sb_meta = card.get("storyboard") if isinstance(card.get("storyboard"), dict) else None
     for val in (
+        render_out.get("meta_theme") if sb_meta else None,
         director.get("intent_zh"),
+        render_out.get("meta_theme"),
         render.get("meta_theme"),
         card.get("theme_zh"),
         constraints.get("theme"),
@@ -459,6 +463,7 @@ def list_cards():
                     "theme": theme,
                     "narrative": card.get("director", {}).get("story_elevation_zh", "") or card.get("narrative_zh", "") or (card.get("creative", {}) or {}).get("ai_notes", ""),
                     "workflow_mode": card.get("workflow_mode", "single"),
+                    "storyboard": card.get("storyboard") if isinstance(card.get("storyboard"), dict) else None,
                     "mtime": mtime,
                     "is_virtual": False,
                     "render_image": card.get("render_image"),

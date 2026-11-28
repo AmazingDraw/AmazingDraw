@@ -208,6 +208,8 @@ html.light-mode .nav-btn:hover {
 .poetry-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: var(--fs-xs);
   color: var(--text-main);
   font-weight: 600;
@@ -236,24 +238,24 @@ html.light-mode .nav-btn:hover {
 }
 
 .poetry-box #btn-play-poetry {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
   display: none;
-  background: rgba(124, 108, 255, 0.08);
+  margin-left: auto;
+  flex-shrink: 0;
+  background: transparent;
   border: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
   cursor: pointer;
-  color: var(--color-primary);
+  color: var(--text-muted);
+  opacity: 0.6;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
 }
 
 .poetry-box #btn-play-poetry i {
-  font-size: 0.65rem;
+  font-size: 0.62rem;
 }
 
 /* Shared chips / checkbox rows */

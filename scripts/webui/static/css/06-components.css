@@ -894,3 +894,138 @@ html.light-mode .draw-guide-tips code {
 .btn-onboarding-launch:active {
   opacity: 1;
 }
+
+/* ===== 相册分镜成组视图 ===== */
+.btn-album-group-sb {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-album-group-sb:hover {
+  color: var(--text-main);
+  background: rgba(127, 127, 127, 0.1);
+}
+
+.btn-album-group-sb.is-active {
+  color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--border-color));
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+.album-storyboard-group {
+  grid-column: 1 / -1;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-surface) 88%, var(--color-primary) 4%);
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.album-storyboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.album-storyboard-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.album-storyboard-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  flex-shrink: 0;
+}
+
+.album-storyboard-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.album-storyboard-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.album-storyboard-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.album-storyboard-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.album-storyboard-toggle:hover {
+  color: var(--text-main);
+  background: rgba(127, 127, 127, 0.1);
+}
+
+.album-storyboard-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.album-storyboard-group.is-collapsed .album-storyboard-strip {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .album-storyboard-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .album-storyboard-strip {
+    grid-template-columns: 1fr;
+  }
+}

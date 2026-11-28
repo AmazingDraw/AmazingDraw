@@ -101,6 +101,11 @@ from card_config import (
 def run_script(script_name, *args, **kwargs):
     """调用同目录脚本（当前解释器；强制子进程 UTF-8 输出后再按 utf-8 解码）"""
     script = SCRIPT_DIR.parent / script_name
+    if not script.exists():
+        # 发行版 native/*.so 位于 card_engine_core/native/，回退到发行树根 scripts/
+        alt = SCRIPT_DIR.parent.parent / "scripts" / script_name
+        if alt.exists():
+            script = alt
     cmd = [sys.executable, str(script)] + list(args)
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
@@ -201,7 +206,7 @@ def cmd_create(args):
         print(f"\n  💡 [SYSTEM TIPS] 人物「{args.person}」为库外角色，请根据角色特质，尽情发挥，自由大胆。")
     print(_ai_fill_lock_hint(card, indent="  "))
     if getattr(args, 'workflow_mode', None) != 'chain' and card.get('workflow_mode') != 'chain':
-        print("  🎬 [摘要展示] present 顶部摘要排除标点后 ≤36 字；theme_zh 4~6 字，各 director *_zh 4~8 字短标签。")
+        print("  🎬 [摘要展示] present 顶部摘要排除标点后 ≤36 字；theme_zh / lighting_palette_zh / style_recipe_zh 均为 4~8 字短标签。")
     print(f"{'='*50}")
 
     # 返回 card_id 便于管道
@@ -327,11 +332,7 @@ def cmd_fill(args):
 
         from trope_runtime import trope_owns_director_field
 
-        required_director = [
-            "intent", "exposure_mode", "style_recipe", "lighting_palette",
-            "pose_direction", "makeup_direction", "expression_gaze",
-            "focus_detail",
-        ]
+        required_director = ["intent", "exposure_mode"]
         required_director = [
             f for f in required_director if not trope_owns_director_field(card, f)
         ]
@@ -578,7 +579,7 @@ def cmd_fill(args):
             explicit_targets.add("director.story_elevation")
             card["director"]["story_elevation"] = story_elevation_val
 
-        story_elevation_zh_val = payload_director.get('story_elevation_zh')
+        story_elevation_zh_val = payload.get('story_elevation_zh') or payload_director.get('story_elevation_zh')
         if getattr(args, 'story_elevation_zh', None) is not None:
             story_elevation_zh_val = args.story_elevation_zh
         if getattr(args, 'story_elevation_file', None):
@@ -621,11 +622,47 @@ def cmd_fill(args):
                 explicit_targets.add(f"director.{zh_field}")
                 card["director"][zh_field] = zh_val
 
+        def _check_english_fields_cjk(check_director=False, check_slots=False):
+            from card_validation import (
+                ENGLISH_DIRECTOR_FIELDS,
+                format_unquoted_cjk_error,
+                normalize_fullwidth_outside_quotes,
+            )
+            cjk_errs = []
+            if check_director:
+                # 仅检查旧版 4 个英文 director 字段，绝不触碰 *_zh / intent 等中文导演字段
+                for field in ENGLISH_DIRECTOR_FIELDS:
+                    raw = str(card["director"].get(field, "") or "").strip()
+                    if not raw:
+                        continue
+                    norm = normalize_fullwidth_outside_quotes(raw)
+                    if norm != raw:
+                        card["director"][field] = norm
+                    err = format_unquoted_cjk_error(f"director.{field}", norm)
+                    if err:
+                        cjk_errs.append(f"❌ {err}")
+            if check_slots:
+                for slot_key in CJK_CLEAN_TARGET_SLOTS:
+                    raw = str(card["slots"].get(slot_key, "") or "").strip()
+                    if not raw:
+                        continue
+                    norm = normalize_fullwidth_outside_quotes(raw)
+                    if norm != raw:
+                        card["slots"][slot_key] = norm
+                    err = format_unquoted_cjk_error(f"slots.{slot_key}", norm)
+                    if err:
+                        cjk_errs.append(f"❌ {err}")
+            if cjk_errs:
+                for msg in cjk_errs:
+                    print(msg)
+                sys.exit(1)
+
         if phase == 'director':
             missing = _missing_fields(card["director"], required_director)
             if missing:
                 print(f"❌ director 阶段必填字段为空: {', '.join(missing)}")
                 sys.exit(1)
+            _check_english_fields_cjk(check_director=True)
             # ── exposure_mode 合法性校验 / 视角绑定 / 全局 limit 钳制（与 render/check 同源）──
             ef = _apply_director_exposure(card)
             progress['director'] = True
@@ -633,7 +670,7 @@ def cmd_fill(args):
                 progress['slots'] = False
                 progress['elevation'] = False
             status_lines = [
-                "✅ director 阶段完成 (7/7 导演字段 + exposure_mode)",
+                "✅ director 阶段完成 (中文导演构思 + exposure_mode)",
             ]
             status_lines.extend([_progress_line(), _next_step_line()])
         elif phase == 'slots':
@@ -641,6 +678,7 @@ def cmd_fill(args):
             if missing:
                 print(f"❌ slots 阶段必填槽位为空: {', '.join(missing)}")
                 sys.exit(1)
+            _check_english_fields_cjk(check_slots=True)
             progress['slots'] = True
             filled = sum(1 for s in SLOT_RENDER_ORDER if str(card["slots"].get(s, '')).strip())
             optional_filled = sum(1 for s in optional_slots if str(card["slots"].get(s, '')).strip())
@@ -773,6 +811,8 @@ def cmd_fill(args):
                 for msg in zh_errors:
                     print(msg)
                 sys.exit(1)
+
+            _check_english_fields_cjk(check_director=True, check_slots=True)
 
             progress = {'director': True, 'slots': True, 'elevation': True}
             filled = sum(1 for s in SLOT_RENDER_ORDER if str(card["slots"].get(s, '')).strip())
@@ -1616,8 +1656,6 @@ def _submit_card_unlocked(args):
             w_i, h_i = int(submit_width), int(submit_height)
             if w_i == h_i:
                 submit_width, submit_height = presets["square"]
-            elif w_i > h_i * 1.9:
-                submit_width, submit_height = presets["widescreen"]
             elif w_i > h_i:
                 submit_width, submit_height = presets["landscape"]
             else:
@@ -2014,6 +2052,8 @@ def cmd_direct(args):
         submit_args += ["--height", str(args.height)]
     if direct_wf:
         submit_args += ["--workflow", direct_wf]
+    if getattr(args, "seed", None) is not None:
+        submit_args += ["--seed", str(args.seed)]
     if getattr(args, "reply_id", None) not in (None, "", "null"):
         submit_args += ["--reply-id", str(args.reply_id)]
     if getattr(args, "user_input", None):
@@ -2026,6 +2066,319 @@ def cmd_direct(args):
         return
 
     print("🚀 提交直投任务...")
+    result = subprocess.run(["bash"] + submit_args, capture_output=True, text=True, timeout=30)
+    print(result.stdout)
+    if result.returncode != 0:
+        print(result.stderr[:500])
+        sys.exit(result.returncode)
+
+
+_RERENDER_WORKFLOW_SLUGS = {
+    "moody_moss": "moss",
+    "moody_moss_dual": "moss2",
+    "moody_zib_zit": "zi",
+    "krea2_turbo": "krea",
+}
+
+
+def _sanitize_archive_stem(person: str, scene: str, theme: str) -> str:
+    raw = f"{person}-{scene}-{theme}" if theme else f"{person}-{scene}"
+    cleaned = re.sub(r"[^\u4e00-\u9fff\w.-]", "-", raw)
+    return re.sub(r"-+", "-", cleaned).strip("-")
+
+
+def _rerender_archive_dirs():
+    from card_config import load_system_config
+
+    dirs = []
+    cfg = load_system_config() or {}
+    for key in ("output_dir_archive", "output_dir"):
+        val = str(cfg.get(key) or "").strip()
+        if val:
+            p = Path(val).expanduser()
+            if p.is_dir() and p not in dirs:
+                dirs.append(p)
+    return dirs
+
+
+def _archive_file_exists(stem: str, archive_dirs) -> bool:
+    fname = f"{stem}.png"
+    return any((d / fname).exists() for d in archive_dirs)
+
+
+def _build_rerender_theme(
+    person: str,
+    scene: str,
+    base_theme: str,
+    *,
+    seed_mode: str,
+    orig_wf: str,
+    target_wf: str,
+    custom_tag: str = "",
+    archive_dirs=None,
+) -> str:
+    """生成重渲文件名后缀：
+    - 同工作流同种重渲：-R1 / -R2 ...
+    - 同工作流换种重抽：-V1 / -V2 ...
+    - 切换工作流同种对比：-<slug>（已有则 -<slug>-R2 ...）
+    - 切换工作流换种重抽：-<slug>-V1 / -<slug>-V2 ...
+    - 自定义 --tag：直接拼接 -<tag>
+    """
+    dirs = archive_dirs if archive_dirs is not None else _rerender_archive_dirs()
+    base = (base_theme or "").strip()
+
+    def _join(suffix: str) -> str:
+        return f"{base}-{suffix}" if base else suffix
+
+    tag = re.sub(r"[^\u4e00-\u9fff\w.-]", "-", str(custom_tag or "").strip()).strip("-")
+    if tag:
+        return _join(tag)
+
+    switched_wf = bool(target_wf and orig_wf and target_wf != orig_wf)
+    if switched_wf:
+        slug = _RERENDER_WORKFLOW_SLUGS.get(target_wf, target_wf)
+        if seed_mode == "random":
+            k = 1
+            while True:
+                cand_theme = _join(f"{slug}-V{k}")
+                if not _archive_file_exists(_sanitize_archive_stem(person, scene, cand_theme), dirs):
+                    return cand_theme
+                k += 1
+        cand_theme = _join(slug)
+        if not _archive_file_exists(_sanitize_archive_stem(person, scene, cand_theme), dirs):
+            return cand_theme
+        k = 2
+        while True:
+            cand_theme = _join(f"{slug}-R{k}")
+            if not _archive_file_exists(_sanitize_archive_stem(person, scene, cand_theme), dirs):
+                return cand_theme
+            k += 1
+
+    if seed_mode == "random":
+        k = 1
+        while True:
+            cand_theme = _join(f"V{k}")
+            if not _archive_file_exists(_sanitize_archive_stem(person, scene, cand_theme), dirs):
+                return cand_theme
+            k += 1
+
+    k = 1
+    while True:
+        cand_theme = _join(f"R{k}")
+        if not _archive_file_exists(_sanitize_archive_stem(person, scene, cand_theme), dirs):
+            return cand_theme
+        k += 1
+
+
+def _resolve_rerender_card(query: str):
+    """按 card_id 精确查找，或按标题/主题/场景/图片名模糊匹配历史卡片。"""
+    q = str(query or "").strip()
+    if not q:
+        return None, []
+    try:
+        exact_path = card_path(q)
+        if exact_path.exists():
+            return load_card(q), []
+    except SystemExit:
+        pass
+    except Exception:
+        pass
+
+    q_lower = q.lower()
+    matches = []
+    if CARDS_DIR.is_dir():
+        files = sorted(CARDS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for fp in files:
+            try:
+                data = json.loads(fp.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            ro = data.get("_render_output") or {}
+            person = str(ro.get("meta_person") or (data.get("subject") or {}).get("display_name") or "")
+            scene = str(ro.get("meta_scene") or (data.get("scene") or {}).get("name") or "")
+            theme = str(ro.get("meta_theme") or data.get("theme_zh") or "")
+            img = str(data.get("render_image") or "")
+            cid = str(data.get("card_id") or fp.stem)
+            haystack = " ".join([cid, person, scene, theme, img, f"{person} · {scene} · {theme}"]).lower()
+            if q_lower in haystack:
+                matches.append(data)
+    if len(matches) == 1:
+        return matches[0], []
+    return None, matches
+
+
+def _resolve_rerender_size(card: dict, orig_wf: str, target_wf: str, width_arg, height_arg):
+    if width_arg and height_arg:
+        return int(width_arg), int(height_arg)
+    render_cfg = card.get("render") or {}
+    orig_w = render_cfg.get("width")
+    orig_h = render_cfg.get("height")
+    if not (orig_w and orig_h):
+        return (int(width_arg) if width_arg else None, int(height_arg) if height_arg else None)
+    orig_w, orig_h = int(orig_w), int(orig_h)
+    if not target_wf or target_wf == orig_wf:
+        return orig_w, orig_h
+    try:
+        from card_config import load_system_config, load_workflow_config, resolve_aspect_presets
+
+        aspect = resolve_aspect_presets(load_workflow_config(target_wf), load_system_config())
+        if orig_w > orig_h:
+            return aspect["landscape"]
+        if orig_h > orig_w:
+            return aspect["portrait"]
+        return aspect["square"]
+    except Exception:
+        return orig_w, orig_h
+
+
+def cmd_rerender(args):
+    """基于历史卡片一键重渲：默认锁原提示词 + 原种子，不改动原卡、不覆盖原图。"""
+    from card_config import abort_comfy_enqueue_if_cloud_draw
+    from card_storyboard import resolve_card_effective_seed
+
+    abort_comfy_enqueue_if_cloud_draw()
+
+    if getattr(args, "random_seed", False) and getattr(args, "seed", None) is not None:
+        print("❌ --random-seed 与 --seed 不能同时使用")
+        sys.exit(1)
+
+    card, matches = _resolve_rerender_card(args.card)
+    if card is None:
+        if matches:
+            print(f"❌ 关键词「{args.card}」命中 {len(matches)} 张卡，请指定更精确的 card_id：")
+            for m in matches[:10]:
+                ro = m.get("_render_output") or {}
+                r = m.get("render") or {}
+                title = " · ".join(
+                    x for x in (
+                        ro.get("meta_person") or (m.get("subject") or {}).get("display_name") or "",
+                        ro.get("meta_scene") or (m.get("scene") or {}).get("name") or "",
+                        ro.get("meta_theme") or m.get("theme_zh") or "",
+                    ) if x
+                )
+                print(f"  - {m.get('card_id')} | {title} | seed={r.get('queue_seed') or r.get('seed')}")
+        else:
+            print(f"❌ 未找到匹配卡片：{args.card}")
+        sys.exit(1)
+
+    priv = card.get("_private") or {}
+    ro = card.get("_render_output") or {}
+    render_cfg = card.get("render") or {}
+    subj = card.get("subject") or {}
+
+    prompt = str(priv.get("render_prompt") or ro.get("prompt") or "").strip()
+    if not prompt or "{{BODY" in prompt:
+        print("❌ 该卡缺少已展开的 render_prompt，无法直接重渲（请先执行 render）")
+        sys.exit(1)
+
+    person = str(ro.get("meta_person") or subj.get("display_name") or "").strip()
+    scene = str(ro.get("meta_scene") or (card.get("scene") or {}).get("name") or "").strip()
+    base_theme = str(ro.get("meta_theme") or card.get("theme_zh") or "").strip()
+    narrative = str(ro.get("meta_narrative") or (card.get("director") or {}).get("story_elevation_zh") or "").strip()
+    lighting = str(ro.get("meta_lighting_display") or (card.get("director") or {}).get("lighting_palette_zh") or "").strip()
+    style = str(ro.get("meta_style_display") or (card.get("director") or {}).get("style_recipe_zh") or "").strip()
+
+    orig_wf = normalize_workflow_name(
+        render_cfg.get("queue_workflow") or render_cfg.get("workflow_config") or get_default_workflow_name()
+    )
+    target_wf = normalize_workflow_name(args.workflow) if getattr(args, "workflow", None) else orig_wf
+
+    if getattr(args, "random_seed", False):
+        seed_val = None
+        seed_mode = "random"
+        seed_source = "random"
+    elif getattr(args, "seed", None) is not None:
+        seed_val = int(args.seed)
+        seed_mode = "explicit"
+        seed_source = "cli:--seed"
+    else:
+        seed_val, seed_source = resolve_card_effective_seed(card)
+        seed_mode = "lock"
+        if seed_source == "fallback_generated":
+            print(f"⚠️ 未在历史记录中找到原卡 seed，已生成兜底 seed={seed_val}")
+
+    width, height = _resolve_rerender_size(
+        card,
+        orig_wf,
+        target_wf,
+        getattr(args, "width", None),
+        getattr(args, "height", None),
+    )
+
+    rerender_theme = _build_rerender_theme(
+        person,
+        scene,
+        base_theme,
+        seed_mode=seed_mode,
+        orig_wf=orig_wf,
+        target_wf=target_wf,
+        custom_tag=getattr(args, "tag", "") or "",
+    )
+    expected_filename = f"{_sanitize_archive_stem(person, scene, rerender_theme)}.png"
+
+    submit_args = [
+        str(SCRIPT_DIR.parent / "gpu-pipeline" / "cu-submit.sh"),
+        "--prompt", prompt,
+    ]
+    if person and scene and rerender_theme and narrative and lighting and style:
+        submit_args += [
+            "--person", person,
+            "--scene", scene,
+            "--theme", rerender_theme,
+            "--narrative", narrative,
+            "--lighting", lighting,
+            "--style", style,
+        ]
+    else:
+        submit_args.append("--raw")
+        if person:
+            submit_args += ["--person", person]
+        if scene:
+            submit_args += ["--scene", scene]
+        if rerender_theme:
+            submit_args += ["--theme", rerender_theme]
+        if narrative:
+            submit_args += ["--narrative", narrative]
+        if lighting:
+            submit_args += ["--lighting", lighting]
+        if style:
+            submit_args += ["--style", style]
+
+    raw_lora = subj.get("lora")
+    if raw_lora:
+        from resolver.role_resolver import resolve_lora_for_workflow
+        try:
+            resolved_lora = resolve_lora_for_workflow(raw_lora, target_wf)
+        except ValueError as exc:
+            print(f"❌ {exc}")
+            sys.exit(1)
+        submit_args += ["--lora", resolved_lora]
+
+    if width and height:
+        submit_args += ["--width", str(width), "--height", str(height)]
+    if target_wf:
+        submit_args += ["--workflow", target_wf]
+    if seed_val is not None:
+        submit_args += ["--seed", str(seed_val)]
+    import uuid
+    submit_args += ["--idempotency-key", f"rerender:{card.get('card_id')}:{uuid.uuid4().hex[:12]}"]
+    if getattr(args, "reply_id", None) not in (None, "", "null"):
+        submit_args += ["--reply-id", str(args.reply_id)]
+
+    print(
+        f"🎞️ 重渲目标：{person} · {scene} · {base_theme} ({card.get('card_id')})\n"
+        f"   工作流：{orig_wf} → {target_wf} | 尺寸：{width}×{height} | "
+        f"种子：{seed_val if seed_val is not None else '随机'} ({seed_source})\n"
+        f"   输出名：{expected_filename}"
+    )
+
+    if getattr(args, "dry_run", False):
+        import shlex
+        print("✨ [DRY-RUN] Rerender simulation successful.")
+        print(f"  Command: bash {shlex.join(submit_args)}")
+        return
+
+    print("🚀 提交重渲任务...")
     result = subprocess.run(["bash"] + submit_args, capture_output=True, text=True, timeout=30)
     print(result.stdout)
     if result.returncode != 0:
@@ -2059,16 +2412,14 @@ def cmd_queue(args):
 
 
 DOC_MAP = {
-    "prompt": "cli/PROMPT_TEMPLATE.md",
-    "draw": "cli/DRAW_GUIDE.md",
     "pitfalls": "cli/CHECK_PITFALLS.md",
+    "draw": "cli/DRAW_GUIDE.md",
     "commands": "webui/CARD_ENGINE_COMMANDS.md",
     "config": "webui/CONFIG_GUIDE.md",
 }
 
 # 短名之外的别名与关键词归一化：让 doc 也认文件名、doc 相对路径和常见叫法
 _DOC_ALIASES = {
-    "prompt_template": "prompt",
     "draw_guide": "draw",
     "check_pitfalls": "pitfalls",
     "card_engine_commands": "commands",
@@ -2081,7 +2432,6 @@ _DOC_KEYWORDS = [
     ("command", "commands"), ("速查", "commands"),
     ("config", "config"), ("配置", "config"),
     ("cloud", "cloud"), ("云端", "cloud"),
-    ("prompt", "prompt"), ("template", "prompt"), ("装配", "prompt"),
 ]
 
 
@@ -2105,13 +2455,13 @@ def cmd_doc(args):
     """打印指定的设计与维护手册文档的全部内容。"""
     import difflib
 
-    raw = getattr(args, "name", "prompt") or "prompt"
+    raw = getattr(args, "name", "pitfalls") or "pitfalls"
     doc_name = _resolve_doc_name(raw)
     if doc_name is None:
         pool = list(DOC_MAP) + [Path(v).name.lower() for v in DOC_MAP.values()]
         close = difflib.get_close_matches(str(raw).strip().lower(), pool, n=1, cutoff=0.4)
         print(f"❌ 未知文档：{raw}")
-        print(f"   可用短名：{' / '.join(DOC_MAP)}（也接受 doc 下的文件名或路径，如 PROMPT_TEMPLATE.md）")
+        print(f"   可用短名：{' / '.join(DOC_MAP)}（也接受 doc 下的文件名或路径，如 CHECK_PITFALLS.md）")
         if close:
             print(f"   💡 你是不是想要：{close[0]}")
         sys.exit(2)
@@ -2362,8 +2712,6 @@ def cmd_search(args):
                 cli_name = (all_trigs or [name])[0]
                 if p_id == "deepthroat":
                     print(f"   抽卡: create/chain --trope {cli_name}  或  --trope {cli_name}:变体名  或  --trope {cli_name}:变体名:全插/半插")
-                elif p_id == "peek":
-                    print(f"   抽卡: create/chain --trope {cli_name}  或  --trope {cli_name}[:低位|中位|高位][:单侧|双侧|竖缝|门缝|横隙|小孔|暗框|孔隙]")
                 else:
                     print(f"   抽卡: create/chain --trope {cli_name}")
                 print("   可选用变体:")
@@ -2382,7 +2730,7 @@ def cmd_search(args):
                 print("-" * 80)
         if not found_any:
             print("❌ 未找到匹配的特色桥段。")
-            print("💡 当前可用桥段: 深喉 (变体: 第一人称、第三人称)；鱼眼；偷拍")
+            print("💡 当前可用桥段: 深喉 (变体: 第一人称、第三人称)；鱼眼")
         print()
 
     if not has_query:
@@ -2393,5 +2741,280 @@ def cmd_search(args):
         print("  例: python3 card_cli.py search --person jk")
         print("  例: python3 card_cli.py search --trope 深喉")
         print("  例: python3 card_cli.py search --trope 鱼眼")
-        print("  例: python3 card_cli.py search --trope 偷拍")
+        sys.exit(1)
+
+
+def _load_json_arg(json_str=None, json_file=None, label="JSON"):
+    if json_file:
+        p = Path(json_file).expanduser()
+        if not p.exists():
+            print(f"❌ {label} 文件不存在: {p}")
+            sys.exit(1)
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception as exc:
+            print(f"❌ {label} 文件解析失败: {exc}")
+            sys.exit(1)
+    if json_str:
+        try:
+            return json.loads(json_str)
+        except Exception as exc:
+            print(f"❌ {label} 参数解析失败: {exc}")
+            sys.exit(1)
+    return None
+
+
+def cmd_storyboard(args):
+    """第五种顶层模式：分镜模式（Storyboard Mode）"""
+    import argparse as _argparse
+    from card_storyboard import (
+        StoryboardError,
+        confirm_storyboard,
+        edit_storyboard,
+        format_anchor_summary,
+        format_confirmation_table,
+        format_storyboard_director_tips,
+        init_storyboard_from_card,
+        init_storyboard_from_template_card,
+        load_storyboard,
+        plan_storyboard,
+        prepare_fill_template,
+        redact_storyboard_for_ai,
+        retry_storyboard_frame,
+        run_storyboard,
+    )
+
+    action = getattr(args, "sb_action", None)
+    try:
+        if action == "init":
+            from_card = getattr(args, "from_card", None)
+            frames = getattr(args, "frames", 3)
+            user_input = str(getattr(args, "user_input", "") or "").strip()
+            title_zh = str(getattr(args, "title", "") or "").strip()
+            lock_strategy = str(getattr(args, "lock_strategy", "face_lock") or "face_lock")
+            seed_override = getattr(args, "seed", None)
+            base_outfit = getattr(args, "base_outfit", None)
+
+            if from_card:
+                sb = init_storyboard_from_card(
+                    from_card,
+                    frames=frames,
+                    user_input=user_input,
+                    title_zh=title_zh,
+                    lock_strategy=lock_strategy,
+                    seed_override=seed_override,
+                    base_outfit_override=base_outfit,
+                )
+            else:
+                from card_core import initialize_new_card
+                w_arg = getattr(args, "width", None)
+                h_arg = getattr(args, "height", None)
+                size_arg = f"{w_arg}x{h_arg}" if (w_arg and h_arg) else None
+                create_ns = _argparse.Namespace(
+                    mode=getattr(args, "mode", "amateur") or "amateur",
+                    scene=getattr(args, "scene", None),
+                    person=getattr(args, "person", None),
+                    profile=getattr(args, "profile", "default") or "default",
+                    user_input=user_input or "分镜模式全新起盘",
+                    workflow=getattr(args, "workflow", None),
+                    aspect=getattr(args, "aspect", None),
+                    size=size_arg,
+                    width=w_arg,
+                    height=h_arg,
+                    seed=seed_override,
+                    bundle=getattr(args, "bundle", None),
+                    no_bundle=getattr(args, "no_bundle", False),
+                    no_blind=getattr(args, "no_blind", False),
+                    stage=getattr(args, "stage", None),
+                    trope=getattr(args, "trope", None),
+                    workflow_mode="storyboard",
+                )
+                template_card, template_path, _, _ = initialize_new_card(create_ns)
+                try:
+                    sb = init_storyboard_from_template_card(
+                        template_card,
+                        frames=frames,
+                        user_input=user_input,
+                        title_zh=title_zh,
+                        lock_strategy=lock_strategy,
+                        seed_override=seed_override,
+                        base_outfit_override=base_outfit,
+                    )
+                finally:
+                    # 清理临时骨架卡，保持 cards/ 目录干净
+                    try:
+                        if template_path and Path(template_path).exists():
+                            Path(template_path).unlink()
+                    except OSError:
+                        pass
+
+            print(format_anchor_summary(sb))
+            print()
+            print(format_storyboard_director_tips(sb["frame_total"]))
+            scene_kw = str(((sb.get("anchor") or {}).get("scene") or {}).get("keywords") or "").strip()
+            if scene_kw:
+                print(f"\nscene_keywords={scene_kw}")
+            print(f"storyboard_id={sb['storyboard_id']}")
+            print("💡 下一步：请编写 N 格分镜大纲 JSON，执行 storyboard plan --id <sb_id> --plan-file <plan.json> 后展示确认表。")
+            return sb["storyboard_id"]
+
+        if action == "plan":
+            plan_data = _load_json_arg(
+                getattr(args, "plan_json", None),
+                getattr(args, "plan_file", None),
+                label="plan",
+            )
+            if not isinstance(plan_data, dict):
+                print("❌ storyboard plan 需要 --plan-file 或 --plan-json")
+                sys.exit(1)
+            sb, warnings = plan_storyboard(args.id, plan_data)
+            for w in warnings:
+                print(f"⚠️  {w}")
+            print(format_confirmation_table(sb))
+            print(f"\nstoryboard_id={sb['storyboard_id']}")
+            print("NEXT=WAIT_USER_CONFIRM")
+            print("FORBIDDEN=confirm,prepare-fill,run")
+            print("🔒 [停步契约] 本回合必须结束并将上方确认表展示给用户，等用户回复「1」或「画」后再执行 storyboard confirm 与 storyboard run。")
+            return sb["storyboard_id"]
+
+        if action == "show":
+            sb = load_storyboard(args.id)
+            if getattr(args, "json", False):
+                print(json.dumps(redact_storyboard_for_ai(sb), ensure_ascii=False, indent=2))
+            else:
+                print(format_confirmation_table(sb))
+            return sb["storyboard_id"]
+
+        if action == "edit":
+            patch_data = _load_json_arg(
+                getattr(args, "patch_json", None),
+                getattr(args, "patch_file", None),
+                label="patch",
+            )
+            sb = edit_storyboard(
+                args.id,
+                frame_index=getattr(args, "frame", None),
+                patch_data=patch_data,
+                frames_total=getattr(args, "frames", None),
+                seed_override=getattr(args, "seed", None),
+                title_zh=getattr(args, "title", None),
+                base_outfit=getattr(args, "base_outfit", None),
+            )
+            print(format_confirmation_table(sb))
+            print(f"\nstoryboard_id={sb['storyboard_id']} (已重置为 {sb['status']}，须重新确认)")
+            return sb["storyboard_id"]
+
+        if action == "confirm":
+            sb = confirm_storyboard(args.id)
+            print(f"✅ 分镜已确认：{sb['storyboard_id']}（{sb['frame_total']} 格 · status={sb['status']}）")
+            print("💡 下一步：执行 storyboard prepare-fill --id <sb_id> 导出批量填槽模板，填完后执行 storyboard run。")
+            return sb["storyboard_id"]
+
+        if action == "prepare-fill":
+            out_path = prepare_fill_template(args.id)
+            print(f"📝 分镜批量填槽模板已导出 → {out_path}")
+            return str(out_path)
+
+        def _render_card_cb(card):
+            from card_rendering import _render_card_outputs
+            _render_card_outputs(card, persist=True, echo=False)
+
+        def _check_card_cb(card):
+            from card_validation import check_card as _check_card
+            card, changed_flag = auto_fix_card(card)
+            if changed_flag:
+                save_card(card)
+            return _check_card(
+                card,
+                chain_mode=True,
+                render_silent=cmd_render_silent,
+                run_bash=run_bash,
+                cjk_clean_slots=CJK_CLEAN_TARGET_SLOTS,
+            )
+
+        def _submit_card_cb(card):
+            cmd_submit(_argparse.Namespace(card=card["card_id"], confirm=True))
+            updated = load_card(card["card_id"], default=card) or card
+            return {
+                "job_id": (updated.get("render") or {}).get("queue_job_id"),
+                "status": updated.get("status"),
+            }
+
+        if action == "run":
+            fill_data = _load_json_arg(
+                getattr(args, "fill_json", None),
+                getattr(args, "fill_file", None),
+                label="fill",
+            )
+            if fill_data is None:
+                print("❌ storyboard run 需要 --fill-file 或 --fill-json")
+                sys.exit(1)
+            res = run_storyboard(
+                args.id,
+                fill_data,
+                dry_run=bool(getattr(args, "dry_run", False)),
+                keep_failed_cards=bool(getattr(args, "keep_failed_cards", False)),
+                render_fn=_render_card_cb,
+                check_fn=_check_card_cb,
+                submit_fn=_submit_card_cb,
+            )
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            if not res.get("ok"):
+                sys.exit(1)
+            return res
+
+        if action == "retry":
+            fill_item = _load_json_arg(
+                getattr(args, "fill_json", None),
+                getattr(args, "fill_file", None),
+                label="retry fill",
+            )
+            if not isinstance(fill_item, dict):
+                print("❌ storyboard retry 需要 --fill-file 或 --fill-json（单格 JSON 对象）")
+                sys.exit(1)
+            res = retry_storyboard_frame(
+                args.id,
+                args.frame,
+                fill_item,
+                jitter_seed=bool(getattr(args, "jitter_seed", False)),
+                dry_run=bool(getattr(args, "dry_run", False)),
+                render_fn=_render_card_cb,
+                check_fn=_check_card_cb,
+                submit_fn=_submit_card_cb,
+            )
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            if not res.get("ok"):
+                sys.exit(1)
+            return res
+
+        if action == "status":
+            sb = load_storyboard(args.id)
+            summary = {
+                "storyboard_id": sb["storyboard_id"],
+                "title_zh": sb["title_zh"],
+                "status": sb["status"],
+                "frame_total": sb["frame_total"],
+                "source_mode": sb.get("source_mode"),
+                "source_card_id": sb.get("source_card_id"),
+                "identity_lock": sb.get("identity_lock"),
+                "frames": [
+                    {
+                        "frame_index": fr["frame_index"],
+                        "shot_title_zh": fr["shot_title_zh"],
+                        "status": fr["status"],
+                        "card_id": fr.get("card_id"),
+                        "job_id": fr.get("job_id"),
+                        "seed_override": fr.get("seed_override"),
+                        "history_count": len(fr.get("history_card_ids") or []),
+                    }
+                    for fr in (sb.get("frames") or [])
+                ],
+            }
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            return summary
+
+        print(f"❌ 未知的 storyboard 子动作: {action}")
+        sys.exit(1)
+    except StoryboardError as exc:
+        print(f"❌ [分镜模式] {exc}")
         sys.exit(1)

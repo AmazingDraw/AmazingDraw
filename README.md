@@ -70,11 +70,11 @@
 
 ![总架构](doc/architecture.svg)
 
-出图走本机 ComfyUI（默认 <http://127.0.0.1:8188>）。`install.sh` 会把三大官方工作流拷进探测到的 ComfyUI `workflows/`：
+出图走本机 ComfyUI（默认 <http://127.0.0.1:8188>）。`install.sh` 会把官方工作流拷进探测到的 ComfyUI `workflows/`：
 
-- **moss**：Moody Moss Mix 4.1（默认推荐，MOSS Image DiT，25步CFG3）
-- **krea**：Moody Krea Mix 6（Krea 2 Turbo 极速成片，8步CFG1）
-- **zi**：Moody ZIB+ZIT（Z-Image 真实感双采样）
+- **moss / moss_dual**：Moody Moss Mix V6（默认推荐，MOSS Image DiT，标准 25 步 CFG3 / 双采 512×768→768×1152）
+- **krea**：Moody Krea 2 Mix（Krea 2 Turbo 极速成片，8 步 CFG1）
+- **zi**：Moody ZIB+ZIT（Z-Image 真实感双采样：Moody Wild Mix ZIB + Moody Real Mix ZIT V6）
 
 **WebUI**（可选）：
 
@@ -100,8 +100,8 @@ python3 card_cli.py featured -h
 
 | 推荐 | 模型 | 说明 |
 | :--- | :--- | :--- |
-| ⭐⭐⭐⭐⭐ | **SWE-2** | 首选。上下文最长，JSON 与格式门禁最稳，复杂指令一次到位，连抽不翻车。 |
 | ⭐⭐⭐⭐⭐ | **Gemini 4 系列** | 首选。吞吐大、响应快、理解力强；安全过滤偏严，需要自己调教提示。 |
+| ⭐⭐⭐⭐⭐ | **SWE-2** | 首选。上下文最长，JSON 与格式门禁最稳，复杂指令一次到位，连抽不翻车。 |
 | ⭐⭐⭐⭐ | **DeepSeek Flash** | 限制最少、性价比高，日常连抽够用；JSON 稳定性略逊于首选。 |
 | ⭐⭐⭐⭐ | **Grok** | 创意与尺度最奔放，出词大胆；格式偶有发散，靠门禁兜着。 |
 

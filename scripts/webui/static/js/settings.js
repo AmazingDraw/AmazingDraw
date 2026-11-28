@@ -269,9 +269,6 @@ async function loadSettings() {
         form.elements["scene_cooldown_window"].value = state.settings.scene_cooldown_window || 10;
       }
       applyIndependentLlmSettings(form, state.settings);
-      if (form.elements["enable_cjk_sanitization"]) {
-        form.elements["enable_cjk_sanitization"].checked = state.settings.enable_cjk_sanitization !== false;
-      }
       const llm = state.settings.llm || {};
       if (form.elements["llm_base_url"]) {
         form.elements["llm_base_url"].value = llm.base_url || "http://127.0.0.1:8317/v1";
@@ -411,17 +408,6 @@ async function loadSettings() {
         const val = `${sqW}x${sqW}`;
         const hasOption = Array.from(sqPresetSelect.options).some(opt => opt.value === val);
         sqPresetSelect.value = hasOption ? val : "custom";
-      }
-
-      const { width: wideW, height: wideH } = getPresetSize("widescreen");
-      if (form.elements["res_widescreen_w"]) form.elements["res_widescreen_w"].value = wideW;
-      if (form.elements["res_widescreen_h"]) form.elements["res_widescreen_h"].value = wideH;
-
-      const widePresetSelect = document.getElementById("settings-res-widescreen-preset");
-      if (widePresetSelect) {
-        const val = `${wideW}x${wideH}`;
-        const hasOption = Array.from(widePresetSelect.options).some(opt => opt.value === val);
-        widePresetSelect.value = hasOption ? val : "custom";
       }
 
       // 动态载入场景权重（config 无 scene_registry 时用内置库表兜底，避免空白）
@@ -571,11 +557,6 @@ async function autoSaveSettings() {
     default_workflow: form.elements["default_workflow"] ? form.elements["default_workflow"].value : (state.settings.default_workflow || "moody_zib_zit"),
     scene_cooldown_window: form.elements["scene_cooldown_window"] ? parseInt(form.elements["scene_cooldown_window"].value, 10) || 10 : 10,
     ...collectIndependentLlmSettings(form, state.settings),
-    enable_cjk_sanitization: form.elements["enable_cjk_sanitization"]
-      ? form.elements["enable_cjk_sanitization"].checked
-      : (state.settings.enable_cjk_sanitization !== undefined
-          ? !!state.settings.enable_cjk_sanitization
-          : true),
     auto_horizontal_for_multi: form.elements["auto_horizontal_for_multi"] ? form.elements["auto_horizontal_for_multi"].checked : true,
     lock_size_to_workflow: form.elements["lock_size_to_workflow"] ? form.elements["lock_size_to_workflow"].checked : true,
     exposure_allowed_modes: (() => {
@@ -614,7 +595,6 @@ async function autoSaveSettings() {
         vertical: readSize("vertical", "res_vertical_w", "res_vertical_h"),
         horizontal: readSize("horizontal", "res_horizontal_w", "res_horizontal_h"),
         square: { width: square.width, height: square.width },
-        widescreen: readSize("widescreen", "res_widescreen_w", "res_widescreen_h"),
       };
     })(),
 

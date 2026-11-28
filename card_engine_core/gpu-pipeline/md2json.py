@@ -3,7 +3,7 @@
 md2json.py — markdown 词库 → JSON 词库转换器
 ==============================================
 templates-jav/ 下的 markdown 是词库真相源；templates-json/ 下的 JSON
-由本脚本生成，供 cu-template-bundle.py 高速读取。
+由本脚本生成，供 card-engine/template_bundle.py 高速读取。
 
 用法：
   python3 md2json.py            # 转换全部注册词库

@@ -9,34 +9,37 @@
     "krea": "krea2_turbo",
     "krea2": "krea2_turbo",
     "krea2_turbo": "krea2_turbo",
+    "moss": "moody_moss",
     "moody_moss": "moody_moss",
-    "moodymoss": "moody_moss"
+    "moodymoss": "moody_moss",
+    "moss_dual": "moody_moss_dual",
+    "moss-dual": "moody_moss_dual",
+    "moody_moss_dual": "moody_moss_dual"
   },
   "workflows": {
     "moody_zib_zit": {
-      "name": "Moody ZIB+ZIT",
+      "name": "Moody ZIB+ZIT · 512×768→768×1152",
       "family": "zi",
       "family_label": "Z-Image",
+      "short_label": "Z-Image",
       "celebrity_pool": "z",
       "lora_subdir": "girls_like_zi",
       "lora_input_key": "LORA_1",
       "workflow_path": "workflows/Moody_ZIB_ZIT_20步_CFG3_512x768.json",
       "filename_prefix": "Moody",
       "prompt_nodes": [
-        "620",
         "627",
         "660"
       ],
       "negative_nodes": [
         "674"
       ],
-      "negative_text": "low quality, worst quality, blurry, jpeg artifacts, watermark, deformed, bad anatomy, bad mouth, bad teeth, weird tongue, distorted lips, extra limbs, extra fingers, mutated hands, bad proportions, ugly, disfigured, cropped, out of frame, semen on chin, cum on chin, fluid on chin",
+      "negative_text": "worst quality, low quality, bad anatomy, deformed hands, extra fingers, malformed limbs, distorted face, plastic skin, overly smooth skin, waxy skin, oversharpening, excessive skin retouching, blurry, jpeg artifacts, watermark, logo",
       "lora_nodes": [
         "632",
         "671"
       ],
       "seed_nodes": [
-        "654",
         "649",
         "688"
       ],
@@ -65,19 +68,14 @@
         "square": {
           "width": 640,
           "height": 640
-        },
-        "widescreen": {
-          "width": 1088,
-          "height": 464
         }
       }
     },
     "krea2_turbo": {
-      "name": "Moody Krea 2 Mix 典藏版 · 2:3 768×1152",
+      "name": "Moody Krea 2 Mix · 768×1152",
       "family": "krea",
       "family_label": "Krea",
-      "celebrity_pool": "krea2",
-      "lora_subdir": "girls_like_krea2",
+      "short_label": "Krea",
       "lora_input_key": "lora_name",
       "workflow_path": "workflows/Krea2_Turbo_fp8_8步_CFG1_768x1152.json",
       "filename_prefix": "Krea2",
@@ -99,7 +97,7 @@
       "link_key": "links",
       "node_key": "nodes",
       "prompt_style": "photorealistic_portrait",
-      "description": "Moody Krea 2 Mix 典藏版 fp8 (Krea 2) · 8步 CFG1 euler_ancestral/beta · 2:3 768×1152 · 明星 LoRA@854 girls_like_krea2",
+      "description": "Moody Krea 2 Mix 典藏版 fp8 (Krea 2) · 8步 CFG1 euler_ancestral/beta · 2:3 768×1152",
       "required_loras": [],
       "node_input_overrides": {},
       "default_steps": 8,
@@ -117,20 +115,17 @@
         "square": {
           "width": 1024,
           "height": 1024
-        },
-        "widescreen": {
-          "width": 1376,
-          "height": 768
         }
       }
     },
     "moody_moss": {
-      "name": "Moody Moss Mix 4.1 · 2:3 768×1152",
+      "name": "Moody Moss Mix V6 · 768×1152",
       "family": "moss",
       "family_label": "MOSS Image",
+      "short_label": "MOSS 标准",
       "lora_subdir": "moss",
       "lora_input_key": "lora_name",
-      "workflow_path": "workflows/Moody_Moss_Standard_25步_CFG3.json",
+      "workflow_path": "workflows/Moody_Moss_Standard_25步_CFG3_768x1152.json",
       "filename_prefix": "Moody-Moss",
       "prompt_nodes": [
         "627"
@@ -138,7 +133,7 @@
       "negative_nodes": [
         "864"
       ],
-      "negative_text": "worst quality, low quality, bad anatomy, deformed hands, extra fingers, malformed limbs, distorted face, plastic skin, overly smooth skin, waxy skin, oversharpening, excessive skin retouching, blurry, jpeg artifacts, watermark, text, logo",
+      "negative_text": "worst quality, low quality, bad anatomy, deformed hands, extra fingers, malformed limbs, distorted face, plastic skin, overly smooth skin, waxy skin, oversharpening, excessive skin retouching, blurry, jpeg artifacts, watermark, logo",
       "lora_nodes": [
         "854"
       ],
@@ -153,7 +148,7 @@
       "link_key": "links",
       "node_key": "nodes",
       "prompt_style": "photorealistic_portrait",
-      "description": "Moody Moss Mix V4.1 fp8 (MOSS Image) · 25步 CFG3 euler/beta · Flow 5.0",
+      "description": "Moody Moss Mix V6 fp8 (MOSS Image) · 25步 CFG3 euler/beta · Flow 5.0",
       "node_input_overrides": {},
       "default_steps": 25,
       "default_width": 768,
@@ -170,6 +165,56 @@
         "square": {
           "width": 1024,
           "height": 1024
+        }
+      }
+    },
+    "moody_moss_dual": {
+      "name": "Moody Moss Mix V6 · 512×768→768×1152",
+      "family": "moss",
+      "family_label": "MOSS Image",
+      "short_label": "MOSS 双采",
+      "lora_subdir": "moss",
+      "lora_input_key": "LORA_1",
+      "workflow_path": "workflows/Moody_Moss_双采_30步_CFG3_512x768.json",
+      "filename_prefix": "Moody-Moss-Dual",
+      "prompt_nodes": [
+        "627"
+      ],
+      "negative_nodes": [
+        "859"
+      ],
+      "negative_text": "worst quality, low quality, bad anatomy, deformed hands, extra fingers, malformed limbs, distorted face, plastic skin, overly smooth skin, waxy skin, oversharpening, excessive skin retouching, blurry, jpeg artifacts, watermark, logo",
+      "lora_nodes": [
+        "924"
+      ],
+      "seed_nodes": [
+        "649"
+      ],
+      "size_nodes": [
+        "698"
+      ],
+      "seed_type": "rgthree",
+      "deforum_fix": false,
+      "link_key": "links",
+      "node_key": "nodes",
+      "prompt_style": "photorealistic_portrait",
+      "description": "Moody Moss Mix V6 fp8 双采 · 30有效步 · 一段 18 步 CFG3 euler/beta（0→18 跑满）→ 像素 lanczos ×1.5 → 二段 18 步 CFG3 er_sde/beta（6→18）· 512×768→768×1152 · Flow 5.0",
+      "node_input_overrides": {},
+      "default_steps": 18,
+      "default_width": 512,
+      "default_height": 768,
+      "resolution_presets": {
+        "vertical": {
+          "width": 512,
+          "height": 768
+        },
+        "horizontal": {
+          "width": 768,
+          "height": 512
+        },
+        "square": {
+          "width": 640,
+          "height": 640
         }
       }
     }

@@ -65,7 +65,7 @@ python3 card_cli.py create --person "护士" --profile nurse-milk --seed 123456 
 
 ```bash
 python3 card_cli.py options --card <id> --auto   # 自动分配 6 个动态方向（推荐）
-python3 card_cli.py options --card <id> --json '{"2":{"kind":"exposure","name":"裸露","emoji":"🍆","targets":["slots.clothing","director.pose_direction","director.exposure_mode"]}}'
+python3 card_cli.py options --card <id> --json '{"2":{"kind":"exposure","name":"裸露","emoji":"🍆","targets":["slots.clothing","director.exposure_mode"]}}'
 ```
 
 ### 6. 局部修改 `patch`
@@ -74,7 +74,7 @@ python3 card_cli.py options --card <id> --json '{"2":{"kind":"exposure","name":"
 python3 card_cli.py patch --card <id> --direction 9                    # 组合如 51 须按位拆开多次传 --direction
 python3 card_cli.py patch --card <id> --user-input "not nude"          # 只传文字/裸露指令，不拆数字
 python3 card_cli.py patch --card <id> --set slots.tattoo --value "small pink heart"
-python3 card_cli.py patch --card <id> --direction 2 --targets-json '{"slots.clothing":"pleated skirt hiked up, lace panties pulled aside","director.pose_direction":"front-facing lower-body reveal","director.exposure_mode":"lower"}'
+python3 card_cli.py patch --card <id> --direction 2 --targets-json '{"slots.clothing":"pleated skirt hiked up, lace panties pulled aside","director.exposure_mode":"lower"}'
 ```
 
 > 裸露改档须同步 `slots.clothing` 与 `director.exposure_mode` 并清除旧校验；常规 `lower` 保留掀/拨衣物，连抽 `chain` 走零遮挡。
@@ -112,10 +112,10 @@ python3 card_cli.py submit --card <id> --confirm [--dry-run]
 ### 10. 直投 `direct`
 
 ```bash
-python3 card_cli.py direct --prompt "英文prompt" --person "OL" --scene "卧室" --theme "主题" --narrative "中文叙事" --lighting "光影" --style "风格" [--width 512 --height 768] [--dry-run]
+python3 card_cli.py direct --prompt "英文prompt" --person "OL" --scene "卧室" --theme "主题" --narrative "中文叙事" --lighting "光影" --style "风格" [--seed 123456] [--workflow moody_moss_dual] [--width 512 --height 768] [--dry-run]
 ```
 
-> 仅 `--prompt` 技术必填，其余中文元数据用于展示与归档（可省）；直走 `cu-submit --raw`，不经场景库。
+> 仅 `--prompt` 技术必填，其余中文元数据用于展示与归档（可省）；直走 `cu-submit --raw`，不经场景库。传 `--seed` 可固定渲染种子。
 
 ### 11. 精选 `featured`
 
@@ -125,6 +125,15 @@ python3 card_cli.py featured [--workflow moody_zib_zit] [--width 512 --height 76
 
 > 从 Obsidian `vault/灵感库/` 随机抽取已归档词条旁路渲染。
 
+### 11.5 重渲 `rerender`
+
+```bash
+python3 card_cli.py rerender --card "<card_id或标题关键词>" [--workflow moss] [--random-seed | --seed 123456] [--tag v2] [--dry-run]
+```
+
+> 基于历史卡片一键重渲：默认**锁定原提示词 + 原种子**，不改原卡、不覆盖原图；跨工作流自动按横竖方适配分辨率。
+> 命名后缀规则：同流同种 `-R1 / -R2`、同词换种 `-V1 / -V2`、切换工作流 `-moss / -zi / -krea`（支持 `--tag` 自定义）。
+
 ---
 
 ## 四、查询、队列与运维
@@ -132,7 +141,7 @@ python3 card_cli.py featured [--workflow moody_zib_zit] [--width 512 --height 76
 ### 12. 文档/搜索
 
 ```bash
-python3 card_cli.py doc prompt|pitfalls|避坑       # 查阅核心文档
+python3 card_cli.py doc pitfalls|draw|避坑         # 查阅核心文档
 python3 card_cli.py search --scene 走廊|校园|颜射视角
 python3 card_cli.py search --person 护士
 python3 card_cli.py search --trope 深喉|鱼眼
@@ -169,7 +178,38 @@ rm -f /tmp/cu-card/cu-gpu.lock                     # 清理僵尸 GPU 锁
 - ❌ 常规模式未先执行 `options --auto` 禁止使用动态数字位
 - ❌ 连抽模式禁止使用数字指令或 `--phase`
 
-### 17. ComfyUI 维护
+### 17. 分镜模式（Storyboard Mode · 第五种模式）
+
+```bash
+# 全新起盘（3/6/9 格，默认 3；支持 --workflow / --scene / --person / --trope）
+python3 scripts/card-engine/card_cli.py storyboard init --frames 3 --user-input "<故事要求>"
+
+# 旧图扩展（支持 card_id 或展示标题；旧图仅作锚点参考，不占第 1 格）
+python3 scripts/card-engine/card_cli.py storyboard init --from-card "人物 · 场景 · 主题" --frames 3 --user-input "<故事要求>"
+
+# 规划 N 格大纲并输出确认表（本回合必须停步，等用户回复「1」或「画」）
+python3 scripts/card-engine/card_cli.py storyboard plan --id <sb_id> --plan-file <plan.json>
+
+# 微调单格或全局参数（修改后自动重置为 awaiting_confirm，须重新确认）
+python3 scripts/card-engine/card_cli.py storyboard edit --id <sb_id> --frame 2 --patch-file <patch.json>
+
+# 用户回复「1」或「画」后执行确认、导出模板与批量出图（支持 --dry-run）
+python3 scripts/card-engine/card_cli.py storyboard confirm --id <sb_id>
+python3 scripts/card-engine/card_cli.py storyboard prepare-fill --id <sb_id>
+python3 scripts/card-engine/card_cli.py storyboard run --id <sb_id> --fill-file <fill.json> [--dry-run] [--keep-failed-cards]
+
+# 单格返工 / 查进度 / 查确认表
+python3 scripts/card-engine/card_cli.py storyboard retry --id <sb_id> --frame 2 --fill-file <f.json> [--jitter-seed] [--dry-run]
+python3 scripts/card-engine/card_cli.py storyboard status --id <sb_id>
+python3 scripts/card-engine/card_cli.py storyboard show --id <sb_id> [--json]
+```
+
+**分镜约束**：
+- **禁止套用连抽的「中途不停问」**：`plan` 输出 `NEXT=WAIT_USER_CONFIRM` 后必须停步展示确认表。
+- **景别硬校验**：相邻两格 `shot_scale` 不得相同，整组至少覆盖两类景别（远全 / 中 / 近特）。
+- **Plan ↔ Fill 对齐**：`run` 强校验每格 `exposure_mode` 与确认表一致；预检失败自动清理半成品卡并零提交。
+
+### 18. ComfyUI 维护
 
 ```bash
 curl -s http://127.0.0.1:8188/api/settings/Comfy.Queue.ShowRunProgressBar
