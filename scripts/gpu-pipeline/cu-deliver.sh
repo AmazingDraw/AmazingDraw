@@ -677,7 +677,15 @@ echo "✅ QueueStore ACK: $ACK_RESULT"
 
 # 仅在 QueueStore 已确认当前 lease 完成后，才允许该 job 更新卡片。
 if [ "${DELIVERY_WEBUI:-1}" = "1" ]; then
-    STATUS_SERVICE="${CU_STATUS_SERVICE:-${SCRIPT_DIR}/../webui/card_status_service.py}"
+    if [ -n "${CU_STATUS_SERVICE:-}" ]; then
+        STATUS_SERVICE="$CU_STATUS_SERVICE"
+    elif [ -f "${SCRIPT_DIR}/../webui/card_status_service.py" ]; then
+        STATUS_SERVICE="${SCRIPT_DIR}/../webui/card_status_service.py"
+    elif [ -f "${SCRIPT_DIR}/../../scripts/webui/card_status_service.py" ]; then
+        STATUS_SERVICE="${SCRIPT_DIR}/../../scripts/webui/card_status_service.py"
+    else
+        STATUS_SERVICE="${SCRIPT_DIR}/../webui/card_status_service.py"
+    fi
     set +e
     STATUS_RESULT=$(python3 "$STATUS_SERVICE" complete \
         --card "$CARD_ID" \

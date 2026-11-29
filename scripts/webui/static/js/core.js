@@ -5,6 +5,24 @@
 /* core.js — 共享状态、通用工具与启动引导
    由 app.js 拆分而来；加载顺序见 index.html，core.js 必须最先。 */
 
+const CARD_FILTER_STORAGE_KEY = "amazingdraw_card_status_filter";
+const VALID_CARD_FILTERS = new Set(["all", "draft", "pending", "failed", "rendered"]);
+
+function loadSavedCardFilter() {
+  try {
+    const saved = localStorage.getItem(CARD_FILTER_STORAGE_KEY);
+    if (saved && VALID_CARD_FILTERS.has(saved)) return saved;
+  } catch (_) {}
+  return "rendered";
+}
+
+function saveCardFilter(status) {
+  if (!VALID_CARD_FILTERS.has(status)) return;
+  try {
+    localStorage.setItem(CARD_FILTER_STORAGE_KEY, status);
+  } catch (_) {}
+}
+
 let state = {
   activeCardId: null,
   cards: [],
@@ -14,7 +32,7 @@ let state = {
   settings: {},
   lastSlots: {}, // 用于比对并触发闪烁效果
   llmModels: [],
-  activeFilter: "all",
+  activeFilter: loadSavedCardFilter(),
   timeFilter: "all",     // all / today / 7d / 30d / YYYY-MM
   cardsLimit: 100,
   sessionsLimit: 100,

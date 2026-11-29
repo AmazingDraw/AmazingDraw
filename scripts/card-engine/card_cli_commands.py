@@ -2386,6 +2386,127 @@ def cmd_rerender(args):
         sys.exit(result.returncode)
 
 
+def _active_queue_card_ids() -> set:
+    """读取当前活跃（非终态）队列中的 card_id，防止误删正在排队的卡。"""
+    from card_config import TMP_DIR
+
+    active = set()
+    qpath = Path(TMP_DIR) / "cu-queue.json"
+    if not qpath.is_file():
+        return active
+    try:
+        data = json.loads(qpath.read_text(encoding="utf-8"))
+        for job in data.get("jobs") or []:
+            if not isinstance(job, dict):
+                continue
+            if str(job.get("state") or "") in ("pending", "leased", "running", "retry_wait", "paused"):
+                cid = str(job.get("card_id") or "").strip()
+                if cid:
+                    active.add(cid)
+    except Exception:
+        pass
+    return active
+
+
+def cmd_prune(args):
+    """扫描并清理孤儿卡/失败残留/过期废单（默认仅预览，加 --yes 才执行删除）。"""
+    import time
+    from card_config import load_system_config
+
+    cfg = load_system_config() or {}
+    archive_raw = str(cfg.get("output_dir_archive") or "").strip()
+    local_raw = str(cfg.get("output_dir") or "").strip()
+    archive_dir = Path(archive_raw).expanduser() if archive_raw else None
+    local_dir = Path(local_raw).expanduser() if local_raw else None
+
+    archive_mounted = bool(archive_dir and archive_dir.is_dir())
+    existing_imgs = set()
+    for d in (archive_dir, local_dir):
+        if d and d.is_dir():
+            for p in d.glob("*.png"):
+                existing_imgs.add(p.name)
+
+    active_cids = _active_queue_card_ids()
+    now = time.time()
+    stale_sec = max(1, int(getattr(args, "stale_hours", 24) or 24)) * 3600
+    draft_sec = max(1, int(getattr(args, "draft_days", 7) or 7)) * 86400
+    include_drafts = bool(getattr(args, "include_drafts", False))
+    apply_delete = bool(getattr(args, "yes", False))
+
+    buckets = {
+        "missing_image": [],
+        "failed_no_image": [],
+        "stale_pending": [],
+        "old_drafts": [],
+    }
+
+    if CARDS_DIR.is_dir():
+        for fp in sorted(CARDS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                c = json.loads(fp.read_text(encoding="utf-8"))
+                mtime = fp.stat().st_mtime
+            except Exception:
+                continue
+            cid = str(c.get("card_id") or fp.stem).strip()
+            if cid in active_cids:
+                continue
+            st = str(c.get("status") or "").strip()
+            rimg = str(c.get("render_image") or "").strip()
+            age = now - mtime
+
+            if rimg:
+                if archive_mounted and rimg not in existing_imgs:
+                    buckets["missing_image"].append((fp, cid, st, rimg))
+                continue
+
+            if st == "failed":
+                buckets["failed_no_image"].append((fp, cid, st, ""))
+            elif st in ("submitted", "queued", "rendering") and age >= stale_sec:
+                buckets["stale_pending"].append((fp, cid, st, ""))
+            elif include_drafts and st in ("draft", "filled", "validated") and age >= draft_sec:
+                buckets["old_drafts"].append((fp, cid, st, ""))
+
+    labels = [
+        ("missing_image", "失图孤儿卡（PNG 已不存在）"),
+        ("failed_no_image", "失败无图残留卡（status=failed）"),
+        ("stale_pending", f"过期废单（queued/submitted 超过 {int(stale_sec // 3600)}h）"),
+        ("old_drafts", f"旧草稿（draft/filled/validated 超过 {int(draft_sec // 86400)} 天）"),
+    ]
+    if not archive_mounted and archive_raw:
+        print(f"⚠️ 归档目录未挂载（{archive_raw}），已自动跳过「失图孤儿卡」检测以防误删。")
+
+    to_delete = []
+    for key, title in labels:
+        items = buckets[key]
+        if key == "old_drafts" and not include_drafts:
+            continue
+        print(f"• {title}：{len(items)} 张")
+        for fp, cid, st, rimg in items[:15]:
+            extra = f" -> {rimg}" if rimg else ""
+            print(f"    - {fp.name} [{st}]{extra}")
+        if len(items) > 15:
+            print(f"    ... 另有 {len(items) - 15} 张")
+        to_delete.extend(items)
+
+    if not to_delete:
+        print("✨ 卡片目录很干净，没有可清理的孤儿/废单。")
+        return
+
+    if not apply_delete:
+        print(f"\n🔎 共发现 {len(to_delete)} 张可清理卡片（当前为预览模式，未删除）。")
+        print("   确认删除请追加 --yes（如需顺带清旧草稿可加 --include-drafts）。")
+        return
+
+    removed = 0
+    for fp, _cid, _st, _rimg in to_delete:
+        try:
+            fp.unlink(missing_ok=True)
+            removed += 1
+        except Exception as exc:
+            print(f"⚠️ 删除失败 {fp.name}: {exc}")
+    print(f"\n🧹 清理完成：已删除 {removed}/{len(to_delete)} 张无用卡片 JSON。")
+
+
 def cmd_queue(args):
     """队列管理：调用 cu-queue.py 执行各种动作"""
     # 构造 cu-queue.py 的执行参数
@@ -2635,8 +2756,7 @@ def cmd_search(args):
         matches = []
         try:
             from resolver.role_resolver import load_amateurs
-            from card_identity import apply_role_restrictions
-            presets = apply_role_restrictions(load_amateurs())
+            presets = load_amateurs()
             profiles = presets.get("profiles", {}) or {}
             for key, val in profiles.items():
                 if not isinstance(val, dict):

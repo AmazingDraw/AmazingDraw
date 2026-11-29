@@ -35,6 +35,7 @@ from card_cli_commands import (
     cmd_patch,
     cmd_present,
     cmd_progress,
+    cmd_prune,
     cmd_queue,
     cmd_record,
     cmd_render,
@@ -99,7 +100,7 @@ STORYBOARD_COMMANDS = {"storyboard"}
 SHARED_COMMANDS = {
     "fill", "render", "check", "submit", "archive", "record",
     "search", "progress", "resolve", "queue", "doc", "mend", "workflow",
-    "rerender",
+    "rerender", "prune",
 }
 
 
@@ -144,6 +145,15 @@ def add_shared_parsers(sub):
     c_rerender.add_argument("--tag", help="自定义文件名后缀（如 v2，覆盖默认 R1/V1/工作流简称）")
     c_rerender.add_argument("--reply-id", type=int, help="Telegram 引用回复消息 ID")
     c_rerender.add_argument("--dry-run", action="store_true", help="仅模拟打印最终参数与命令，不入 GPU 队列")
+
+    c_prune = sub.add_parser(
+        "prune",
+        help="一键扫描/清理孤儿卡、失败残留与过期废单（默认仅预览，加 --yes 执行删除）",
+    )
+    c_prune.add_argument("--yes", action="store_true", help="确认执行删除（不传则仅预览清单）")
+    c_prune.add_argument("--stale-hours", type=int, default=24, help="无图 queued/submitted 判定为过期废单的小时阈值（默认 24）")
+    c_prune.add_argument("--include-drafts", action="store_true", help="同时清理超过 --draft-days 天的未渲染草稿（默认不碰草稿）")
+    c_prune.add_argument("--draft-days", type=int, default=7, help="配合 --include-drafts 使用的草稿过期天数（默认 7）")
     c_doc = sub.add_parser("doc", help="查阅避坑、绘图、命令速查或配置文档")
     c_doc.add_argument(
         "name",
@@ -722,6 +732,7 @@ COMMANDS = {
     "search": cmd_search,
     "workflow": cmd_workflow,
     "rerender": cmd_rerender,
+    "prune": cmd_prune,
 }
 
 

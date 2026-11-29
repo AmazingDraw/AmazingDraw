@@ -134,6 +134,16 @@ python3 card_cli.py rerender --card "<card_id或标题关键词>" [--workflow mo
 > 基于历史卡片一键重渲：默认**锁定原提示词 + 原种子**，不改原卡、不覆盖原图；跨工作流自动按横竖方适配分辨率。
 > 命名后缀规则：同流同种 `-R1 / -R2`、同词换种 `-V1 / -V2`、切换工作流 `-moss / -zi / -krea`（支持 `--tag` 自定义）。
 
+### 11.6 清理孤儿卡 `prune`
+
+```bash
+python3 card_cli.py prune                                       # 预览可清理项（不删）
+python3 card_cli.py prune --yes                                 # 清理失图孤儿卡 + 失败无图 + 过期废单
+python3 card_cli.py prune --include-drafts --draft-days 7 --yes # 顺带清理超 7 天未渲染草稿
+```
+
+> 自动跳过当前队列中的活跃卡；归档外置盘未挂载时自动跳过「失图」判定，防止误删。
+
 ---
 
 ## 四、查询、队列与运维

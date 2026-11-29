@@ -1555,20 +1555,6 @@ def get_roles():
         print(f"⚠️ 明星列表解析失败: {type(e).__name__}: {e}", flush=True)
 
     identity_pool = list(merged.get("identity_pool") or builtin_pool)
-    try:
-        from card_identity import (
-            RESTRICTED_IDENTITIES,
-            is_restricted_profile,
-            role_restrictions_enabled,
-        )
-        if role_restrictions_enabled():
-            profiles = {
-                k: v for k, v in profiles.items()
-                if not is_restricted_profile(k, v if isinstance(v, dict) else None)
-            }
-            identity_pool = [i for i in identity_pool if i not in RESTRICTED_IDENTITIES]
-    except Exception:
-        pass
 
     return {
         "profiles": profiles,

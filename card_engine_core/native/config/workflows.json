@@ -1,5 +1,5 @@
 {
-  "default_workflow": "moody_zib_zit",
+  "default_workflow": "moody_moss",
   "aliases": {
     "zi": "moody_zib_zit",
     "z": "moody_zib_zit",

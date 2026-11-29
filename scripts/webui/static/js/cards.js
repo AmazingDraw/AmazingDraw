@@ -153,12 +153,19 @@ function initCardStatusFilters() {
   const filterContainer = document.getElementById("card-status-filters");
   if (!filterContainer) return;
   initCardStatusMenus();
-  
-  filterContainer.querySelectorAll(".filter-pill").forEach(pill => {
+
+  const pills = Array.from(filterContainer.querySelectorAll(".filter-pill"));
+  const initialStatus = state.activeFilter || "rendered";
+  pills.forEach(p => {
+    p.classList.toggle("active", (p.getAttribute("data-status") || "all") === initialStatus);
+  });
+
+  pills.forEach(pill => {
     pill.addEventListener("click", () => {
-      filterContainer.querySelectorAll(".filter-pill").forEach(p => p.classList.remove("active"));
+      pills.forEach(p => p.classList.remove("active"));
       pill.classList.add("active");
-      state.activeFilter = pill.getAttribute("data-status") || "all";
+      state.activeFilter = pill.getAttribute("data-status") || "rendered";
+      saveCardFilter(state.activeFilter);
       state.cardsLimit = 100;
       renderCardsList(state.cards);
       

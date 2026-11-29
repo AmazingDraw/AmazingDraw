@@ -31,15 +31,7 @@ def _find_profile_key_by_person(person: str, profiles: dict) -> Optional[str]:
     if not raw:
         return None
     compact = _compact(raw)
-    try:
-        from card_identity import is_restricted_profile, role_restrictions_enabled
-        restrict_on = role_restrictions_enabled()
-    except Exception:
-        restrict_on = False
-        is_restricted_profile = lambda *a, **k: False  # noqa: E731
     for key, profile in profiles.items():
-        if restrict_on and is_restricted_profile(key, profile if isinstance(profile, dict) else None):
-            continue
         display_name = str((profile or {}).get('display_name') or '').strip()
         description = str((profile or {}).get('description') or '').strip()
         candidates = [key, display_name, description]
@@ -413,15 +405,11 @@ def pick_amateur_role(person: str = None, profile_name: str = "default") -> dict
       3. 用户指定 profile → 锁定 profile，并尽量反推出 identity
       4. 都没指定 → identity/profile 随机
     """
-    from card_identity import apply_role_restrictions, is_restricted_profile, role_restrictions_enabled
-
-    presets = apply_role_restrictions(load_amateurs())
+    presets = load_amateurs()
     all_profiles = presets.get("profiles", {})
 
     raw_person = str(person or "").strip()
     requested_profile = str(profile_name or 'default').strip() or 'default'
-    if role_restrictions_enabled() and requested_profile not in ("default", "random", "") and is_restricted_profile(requested_profile):
-        requested_profile = "default"
 
     matched_profile_key = _find_profile_key_by_person(raw_person, all_profiles) if raw_person else None
     if matched_profile_key:
