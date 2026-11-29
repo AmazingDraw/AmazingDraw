@@ -653,7 +653,6 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            1523,
             1591
           ]
         }
@@ -671,50 +670,6 @@
       "widgets_values": [],
       "color": "#323",
       "bgcolor": "#535"
-    },
-    {
-      "id": 828,
-      "type": "PreviewImage",
-      "pos": [
-        -4377.540957592456,
-        819.4221273924394
-      ],
-      "size": [
-        528.6628916986433,
-        808.5815609694541
-      ],
-      "flags": {},
-      "order": 18,
-      "mode": 0,
-      "inputs": [
-        {
-          "localized_name": "images",
-          "name": "images",
-          "type": "IMAGE",
-          "link": 1523
-        }
-      ],
-      "outputs": [
-        {
-          "localized_name": "images",
-          "name": "images",
-          "type": "IMAGE",
-          "links": null
-        }
-      ],
-      "properties": {
-        "Node name for S&R": "PreviewImage",
-        "ue_properties": {
-          "widget_ue_connectable": {},
-          "version": "7.5.2",
-          "input_ue_unconnectable": {}
-        },
-        "cnr_id": "comfy-core",
-        "ver": "0.12.3"
-      },
-      "widgets_values": [],
-      "color": "#2a363b",
-      "bgcolor": "#3f5159"
     },
     {
       "id": 732,
@@ -897,14 +852,6 @@
       829,
       0,
       "LATENT"
-    ],
-    [
-      1523,
-      829,
-      0,
-      828,
-      0,
-      "IMAGE"
     ],
     [
       1524,

@@ -2,11 +2,10 @@
 # ============================================================
 # AmazingDraw 发行版安装引导
 # 自动创建数据目录 + 生成运行期配置（~/.amazingdraw/config.json）+ 侦测 ComfyUI / LLM 端点（默认 127.0.0.1:8317）+ 校验运行环境
-# Releases 提供两套包，文件名里的 cp39 / cp312 就是 Python 主版本。
-# 跑 WebUI/CLI 的 Python 必须和 zip 标签一致。
-# Apple 自带 /usr/bin/python3 是 3.9，请下 cp39；本机 3.12 请下 cp312。
+# Releases 统一使用 Python 3.12（文件名标 cp312）。
+# 跑 WebUI/CLI 必须使用 Python 3.12（macOS 自带 /usr/bin/python3 为 3.9，请先安装 3.12）。
 # ComfyUI 用它自己的 venv，可以和引擎 Python 不是同一个。
-# 不要把 .so 和 .pyd 混放，也不要混 3.9/3.12 native。
+# 不要把 .so 和 .pyd 混放。
 # Windows：可双击 install.bat 补齐 Git Bash / 匹配 Python 后再跑本脚本。
 # 仅 Git Bash 能直接执行本文件；PowerShell 不能直接跑。
 # ============================================================
@@ -184,7 +183,7 @@ py_abspath() {
 }
 
 # ── 扫描 native ABI / 种类 ──
-_native_has_39=0
+_native_has_other=0
 _native_has_312=0
 HAVE_SO=0
 HAVE_PYD=0
@@ -194,10 +193,8 @@ if [ -d "$NATIVE_DIR" ]; then
     HAVE_SO=$((HAVE_SO + 1))
     b="$(basename "$f")"
     case "$b" in
-      *cpython-39*|*cp39*) _native_has_39=1 ;;
-    esac
-    case "$b" in
       *cpython-312*|*cp312*) _native_has_312=1 ;;
+      *) _native_has_other=1 ;;
     esac
   done
   for f in "$NATIVE_DIR"/*.pyd; do
@@ -205,39 +202,32 @@ if [ -d "$NATIVE_DIR" ]; then
     HAVE_PYD=$((HAVE_PYD + 1))
     b="$(basename "$f")"
     case "$b" in
-      *cpython-39*|*cp39*) _native_has_39=1 ;;
-    esac
-    case "$b" in
       *cpython-312*|*cp312*) _native_has_312=1 ;;
+      *) _native_has_other=1 ;;
     esac
   done
 fi
 
 WANT_PY=""
-if [ "$_native_has_39" = 1 ] && [ "$_native_has_312" = 1 ]; then
+if [ "$_native_has_other" = 1 ] && [ "$_native_has_312" = 1 ]; then
   WANT_PY="mixed"
 elif [ "$_native_has_312" = 1 ]; then
   WANT_PY="3.12"
-elif [ "$_native_has_39" = 1 ]; then
-  WANT_PY="3.9"
+elif [ "$_native_has_other" = 1 ]; then
+  WANT_PY="unsupported"
 fi
 
-# ── 挑选匹配 WANT_PY 的解释器（逐个跑版本，不接受错主版本的 python3）──
+# ── 挑选匹配 WANT_PY（Python 3.12）的解释器（逐个跑版本，不接受错主版本的 python3）──
 PY=""
 PY_MM=""
 _pick_py() {
   local cand mm
-  local -a cands=()
-  case "$WANT_PY" in
-    3.9)  cands=(python3.9 python3 python python3.12) ;;
-    3.12) cands=(python3.12 python3 python python3.9) ;;
-    *)    cands=(python3 python3.12 python3.9 python) ;;
-  esac
+  local -a cands=(python3.12 python3 python)
   for cand in "${cands[@]}"; do
     command -v "$cand" >/dev/null 2>&1 || continue
     mm="$(py_mm "$cand")"
     [ -n "$mm" ] || continue
-    if [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ]; then
+    if [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ] && [ "$WANT_PY" != "unsupported" ]; then
       if [ "$mm" != "$WANT_PY" ]; then
         continue
       fi
@@ -251,60 +241,40 @@ _pick_py() {
   local -a deep_cands=()
   if [ "$IS_WIN" = 1 ]; then
     local win_user_py="$HOME/AppData/Local/Programs/Python"
-    case "$WANT_PY" in
-      3.9)
-        deep_cands+=(
-          "$win_user_py/Python39/python.exe"
-          "/c/Program Files/Python39/python.exe"
-          "/c/Python39/python.exe"
-        )
-        ;;
-      3.12)
-        deep_cands+=(
-          "$win_user_py/Python312/python.exe"
-          "/c/Program Files/Python312/python.exe"
-          "/c/Python312/python.exe"
-        )
-        ;;
-    esac
+    deep_cands+=(
+      "$win_user_py/Python312/python.exe"
+      "/c/Program Files/Python312/python.exe"
+      "/c/Python312/python.exe"
+    )
     if command -v py >/dev/null 2>&1; then
-      local py_flag=""
-      case "$WANT_PY" in
-        3.9)  py_flag="-3.9" ;;
-        3.12) py_flag="-3.12" ;;
-      esac
-      if [ -n "$py_flag" ]; then
-        local py_exe
-        py_exe="$(py "$py_flag" -c "import sys; print(sys.executable)" 2>/dev/null || true)"
-        if [ -n "$py_exe" ]; then
-          py_exe="$(bash_path "$py_exe")"
-          deep_cands+=("$py_exe")
-        fi
+      local py_exe
+      py_exe="$(py -3.12 -c "import sys; print(sys.executable)" 2>/dev/null || true)"
+      if [ -n "$py_exe" ]; then
+        py_exe="$(bash_path "$py_exe")"
+        deep_cands+=("$py_exe")
       fi
     fi
   else
-    case "$WANT_PY" in
-      3.9)
-        deep_cands+=(
-          "/opt/homebrew/bin/python3.9"
-          "/usr/local/bin/python3.9"
-          "/Library/Frameworks/Python.framework/Versions/3.9/bin/python3"
-          "$HOME/.pyenv/shims/python3.9"
-          "$HOME/.local/bin/python3.9"
-          "$HOME"/.local/share/uv/python/cpython-3.9.*/bin/python3.9
-        )
-        ;;
-      3.12)
-        deep_cands+=(
-          "/opt/homebrew/bin/python3.12"
-          "/usr/local/bin/python3.12"
-          "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3"
-          "$HOME/.pyenv/shims/python3.12"
-          "$HOME/.local/bin/python3.12"
-          "$HOME"/.local/share/uv/python/cpython-3.12.*/bin/python3.12
-        )
-        ;;
-    esac
+    deep_cands+=(
+      "/opt/homebrew/bin/python3.12"
+      "/usr/local/bin/python3.12"
+      "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3"
+      "$HOME/.pyenv/shims/python3.12"
+      "$HOME/.local/bin/python3.12"
+      "$HOME"/.local/share/uv/python/cpython-3.12.*/bin/python3.12
+    )
+    local _uv_bin=""
+    for _uv_c in uv "$HOME/.local/bin/uv" /opt/homebrew/bin/uv /usr/local/bin/uv; do
+      if command -v "$_uv_c" >/dev/null 2>&1 || [ -x "$_uv_c" ]; then
+        _uv_bin="$_uv_c"
+        break
+      fi
+    done
+    if [ -n "$_uv_bin" ]; then
+      local _uv_py
+      _uv_py="$("$_uv_bin" python find 3.12 2>/dev/null || true)"
+      [ -n "$_uv_py" ] && deep_cands+=("$_uv_py")
+    fi
   fi
 
   for cand in "${deep_cands[@]}"; do
@@ -314,7 +284,7 @@ _pick_py() {
     fi
     mm="$(py_mm "$cand")"
     [ -n "$mm" ] || continue
-    if [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ]; then
+    if [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ] && [ "$WANT_PY" != "unsupported" ]; then
       if [ "$mm" != "$WANT_PY" ]; then
         continue
       fi
@@ -334,7 +304,7 @@ PATH_APPENDED=0
 _ensure_python3_shim() {
   # 仅当需要：python3 缺失或其版本 ≠ WANT_PY，且 $PY 已匹配
   [ -n "$PY" ] || return 1
-  [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ] || return 0
+  [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ] && [ "$WANT_PY" != "unsupported" ] || return 0
 
   local need=0
   local p3_mm=""
@@ -418,17 +388,103 @@ SHIM
   return 0
 }
 
+# ── macOS 缺 Python 3.12 时自动安装（uv → brew → 安装 uv + python 3.12）──
+_auto_install_py312_macos() {
+  [ "$IS_WIN" = 0 ] && [ "$UNAME_S" = "Darwin" ] || return 1
+  echo ""
+  echo "== 未检测到 Python 3.12 =="
+  echo "  macOS 自带 /usr/bin/python3 为 3.9，无法加载 cp312 内核。"
+  echo "  可以自动安装独立的 Python 3.12（优先 uv，其次 Homebrew，不改动系统自带 Python）。"
+
+  if [ "${AMAZINGDRAW_INSTALL_NONINTERACTIVE}" != "1" ]; then
+    if [ ! -t 0 ]; then
+      echo "  [i] 当前无交互终端，跳过自动安装（非交互模式可加 --non-interactive）。"
+      return 1
+    fi
+    local _ans=""
+    printf "  现在自动安装 Python 3.12 吗？[Y/n]: "
+    read -r _ans || _ans=""
+    _ans="$(printf '%s' "$_ans" | tr -d '\r' | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    case "$_ans" in
+      ""|y|yes|是) ;;
+      *)
+        echo "  已跳过自动安装。"
+        return 1
+        ;;
+    esac
+  fi
+
+  local _uv_bin=""
+  for _c in uv "$HOME/.local/bin/uv" /opt/homebrew/bin/uv /usr/local/bin/uv; do
+    if command -v "$_c" >/dev/null 2>&1 || [ -x "$_c" ]; then
+      _uv_bin="$_c"
+      break
+    fi
+  done
+
+  if [ -n "$_uv_bin" ]; then
+    echo "  → 使用 uv 安装 Python 3.12: $_uv_bin python install 3.12"
+    if "$_uv_bin" python install 3.12 && _pick_py; then
+      echo "  ✓ 已安装并选中 Python 3.12: $PY"
+      return 0
+    fi
+    echo "  ⚠ uv 安装 Python 3.12 未成功，尝试备选方式..."
+  fi
+
+  local _brew_bin=""
+  for _c in brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    if command -v "$_c" >/dev/null 2>&1 || [ -x "$_c" ]; then
+      _brew_bin="$_c"
+      break
+    fi
+  done
+
+  if [ -n "$_brew_bin" ]; then
+    echo "  → 使用 Homebrew 安装 Python 3.12: $_brew_bin install python@3.12"
+    if "$_brew_bin" install python@3.12 && _pick_py; then
+      echo "  ✓ 已安装并选中 Python 3.12: $PY"
+      return 0
+    fi
+    echo "  ⚠ Homebrew 安装 Python 3.12 未成功，尝试轻量 uv 方式..."
+  fi
+
+  if [ -z "$_uv_bin" ] && command -v curl >/dev/null 2>&1; then
+    echo "  → 安装轻量包管理器 uv（~/.local/bin/uv，免 sudo）..."
+    if curl -LsSf https://astral.sh/uv/install.sh | sh; then
+      if [ -x "$HOME/.local/bin/uv" ]; then
+        _uv_bin="$HOME/.local/bin/uv"
+      elif command -v uv >/dev/null 2>&1; then
+        _uv_bin="$(command -v uv)"
+      fi
+      if [ -n "$_uv_bin" ]; then
+        echo "  → 使用 uv 安装 Python 3.12: $_uv_bin python install 3.12"
+        if "$_uv_bin" python install 3.12 && _pick_py; then
+          echo "  ✓ 已安装并选中 Python 3.12: $PY"
+          return 0
+        fi
+      fi
+    fi
+  fi
+
+  echo "  ✗ 自动安装 Python 3.12 失败。"
+  return 1
+}
+
 # 先选 Python（后续步骤可能调用 ${PY}）
 if [ "$WANT_PY" = "mixed" ]; then
-  fatal_add "native/ 同时含 Python 3.9 与 3.12 内核，禁止混装。请只保留与本包标签一致的一套"
+  fatal_add "native/ 同时含 Python 3.12 与其它版本的内核，禁止混装。请重新下载最新的 cp312 发行包"
+elif [ "$WANT_PY" = "unsupported" ]; then
+  fatal_add "native/ 不是 Python 3.12 (cp312) 内核。现行发行版仅支持 Python 3.12，请从 Releases 下载 cp312 压缩包"
 elif [ -z "$WANT_PY" ]; then
   # native 稍后统一报；若目录都没有，下面还会加
   :
 fi
 
-if [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ]; then
+if [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ] && [ "$WANT_PY" != "unsupported" ]; then
   if ! _pick_py; then
-    fatal_add "未找到可用的 Python ${WANT_PY}（试过 python3.${WANT_PY#3.}/python3/python）。请安装匹配版本并加入 PATH；zip 标签 cp39=3.9、cp312=3.12"
+    if ! _auto_install_py312_macos; then
+      fatal_add "未找到可用的 Python 3.12（试过 python3.12/python3/python 及常见安装路径）。请先安装 Python 3.12（macOS 可用 uv python install 3.12 或 brew install python@3.12；Windows 可双击 install.bat 自动安装）"
+    fi
   fi
 else
   # 无清晰 WANT 时仍尽量找一个可跑的解释器，供目录/配置步骤；硬失败留给 native/assets
@@ -478,7 +534,7 @@ echo "  HOME: $HOME"
 echo "  数据目录: $DATA_DIR"
 echo "  运行期配置:        $GLOBAL_CONFIG"
 echo "  包内种子:          $CONFIG_DST"
-if [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ]; then
+if [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ] && [ "$WANT_PY" != "unsupported" ]; then
   echo "  本包内核 Python: $WANT_PY"
 fi
 if [ "$IS_WIN" = 1 ]; then
@@ -597,7 +653,7 @@ fi
 # 见下方「安装向导」workflow-step；非交互同样由向导 best-effort 复制。
 
 # ── 4. python3 别名（仅当需要）──
-if [ -n "$PY" ] && [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ]; then
+if [ -n "$PY" ] && [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ] && [ "$WANT_PY" != "unsupported" ]; then
   _ensure_python3_shim || true
 fi
 
@@ -614,9 +670,7 @@ if [ -n "$PY" ]; then
     echo "  Python 主版本: $PY_MM"
   fi
 fi
-echo "  Releases 两套包：cp39=Python 3.9，cp312=Python 3.12。跑 WebUI/CLI 必须和 zip 标签一致。"
-echo "  Apple 自带 /usr/bin/python3 是 3.9，请下 cp39；本机 3.12 请下 cp312。ComfyUI 可用独立 venv。"
-echo "  不要把 .so 和 .pyd 混放，也不要混 3.9/3.12 native。"
+echo "  Releases 统一要求 Python 3.12（cp312）。ComfyUI 可用独立 venv，不要把 .so 和 .pyd 混放。"
 
 # assets.bin
 if [ ! -f "$ROOT/assets.bin" ]; then
@@ -629,7 +683,7 @@ fi
 if [ ! -d "$NATIVE_DIR" ]; then
   fatal_add "缺少目录 ${NATIVE_DIR}（内核）。请从 Releases 下载带 native 的压缩包，不要只用公开仓 git 树"
 elif [ "$HAVE_SO" -eq 0 ] && [ "$HAVE_PYD" -eq 0 ]; then
-  fatal_add "native/ 内无 .so 也无 .pyd。请下载 AmazingDraw-darwin-cp39|cp312.zip 或 AmazingDraw-windows-cp39|cp312.zip"
+  fatal_add "native/ 内无 .so 也无 .pyd。请下载 AmazingDraw-darwin-cp312.zip 或 AmazingDraw-windows-cp312.zip"
 elif [ "$UNAME_S" = "Linux" ]; then
   # 发行版仅 macOS/Windows 两平台；darwin 的 .so 无法在 Linux 加载，直接明说
   fatal_add "暂不支持 Linux：发行版仅提供 macOS（darwin）与 Windows 包。请在 macOS / Windows（Git Bash）上安装"
@@ -654,9 +708,9 @@ else
 fi
 
 # ABI 与解释器一致
-if [ -n "$PY" ] && [ -n "$PY_MM" ] && [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ]; then
+if [ -n "$PY" ] && [ -n "$PY_MM" ] && [ -n "$WANT_PY" ] && [ "$WANT_PY" != "mixed" ] && [ "$WANT_PY" != "unsupported" ]; then
   if [ "$PY_MM" != "$WANT_PY" ]; then
-    fatal_add "当前解释器是 ${PY_MM}，本包内核是 Python ${WANT_PY}。请改用匹配的 Python，或改下对应 cp39/cp312 压缩包"
+    fatal_add "当前解释器是 ${PY_MM}，本包内核要求 Python ${WANT_PY}（cp312）。请安装并使用 Python 3.12"
   else
     echo "  ✓ 解释器 $PY ($PY_MM) 与内核标签一致"
   fi

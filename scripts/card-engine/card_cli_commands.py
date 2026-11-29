@@ -157,7 +157,7 @@ def cmd_create(args):
     """创建新卡面骨架(解析 scene + subject + profile；旧词库仅作可选参考)"""
     print("🎴 创建卡面...\n")
 
-    from card_core import initialize_new_card
+    from card_core import initialize_new_card, get_role_hint
     card, path, is_custom_person, is_custom_scene = initialize_new_card(args)
 
     # 输出摘要
@@ -166,6 +166,9 @@ def cmd_create(args):
     print(f"  模式: {args.mode}")
     print(f"  场景: {card['scene']['name']}")
     print(f"  人物: {card['subject']['display_name']}")
+    role_hint = get_role_hint(card['subject'].get('display_name', ''))
+    if role_hint:
+        print(f"  角色参考: {role_hint}")
     if is_blind_card(card):
         if is_multi_blind_card(card):
             n_subj = len((card.get('blind_body') or {}).get('subjects') or [])

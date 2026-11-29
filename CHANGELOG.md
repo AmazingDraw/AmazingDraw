@@ -2,6 +2,13 @@
 
 发行包版本是 GitHub Releases 的 tag（`v主.次.补`）。四个 zip 文件名仍是平台 × Python（`AmazingDraw-darwin-cp39.zip` 这类），不把版本写进文件名。zip 根有 `VERSION` 和本文件。
 
+## 0.1.26 — 2026-11-29
+
+- 统一升级 Python 3.12：停止构建 3.9 包，精简为 macOS / Windows 两套 `cp312` 包；`install.sh` 支持 macOS 自动补装 Python 3.12
+- 新增 51 位角色人设简注：抽卡自动向 AI 提供性格气质与职业穿搭参考
+- 角色池微调：精简古风角色池，重命名 `女刺客` / `小学妹`，修复 `学姐` 体型绑定
+- 工作流与配置升级：同步最新 Moody Moss V6（标准 / 双采）等 4 套工作流，精简 `config.example.json` 并统一由 `workflows.json` 驱动
+
 ## 0.1.25 — 2026-11-29
 
 - 修复交付回写路径：修正发行版目录结构下出图完成后卡片状态与中文摘要未回写的问题

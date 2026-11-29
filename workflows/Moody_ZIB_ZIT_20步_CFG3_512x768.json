@@ -136,60 +136,6 @@
       "bgcolor": "#000"
     },
     {
-      "id": 609,
-      "type": "VAEDecode",
-      "pos": [
-        -3453.3712925956256,
-        1748.2896212247097
-      ],
-      "size": [
-        307.37117303661717,
-        72.99544807074972
-      ],
-      "flags": {
-        "collapsed": false
-      },
-      "order": 49,
-      "mode": 0,
-      "inputs": [
-        {
-          "localized_name": "samples",
-          "name": "samples",
-          "type": "LATENT",
-          "link": 1137
-        },
-        {
-          "localized_name": "vae",
-          "name": "vae",
-          "type": "VAE",
-          "link": 1138
-        }
-      ],
-      "outputs": [
-        {
-          "localized_name": "IMAGE",
-          "name": "IMAGE",
-          "type": "IMAGE",
-          "links": [
-            1172
-          ]
-        }
-      ],
-      "properties": {
-        "Node name for S&R": "VAEDecode",
-        "ue_properties": {
-          "widget_ue_connectable": {},
-          "version": "7.5.2",
-          "input_ue_unconnectable": {}
-        },
-        "cnr_id": "comfy-core",
-        "ver": "0.12.3"
-      },
-      "widgets_values": [],
-      "color": "#323",
-      "bgcolor": "#535"
-    },
-    {
       "id": 610,
       "type": "VAEDecode",
       "pos": [
@@ -224,12 +170,7 @@
           "localized_name": "IMAGE",
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": [
-            1142,
-            1173,
-            1175,
-            1192
-          ]
+          "links": null
         }
       ],
       "properties": {
@@ -243,64 +184,6 @@
         "ver": "0.12.3"
       },
       "widgets_values": [],
-      "color": "#323",
-      "bgcolor": "#535"
-    },
-    {
-      "id": 620,
-      "type": "CLIPTextEncode",
-      "pos": [
-        -2506.744769603398,
-        1619.5644914960726
-      ],
-      "size": [
-        400,
-        200
-      ],
-      "flags": {
-        "collapsed": true
-      },
-      "order": 35,
-      "mode": 0,
-      "inputs": [
-        {
-          "localized_name": "clip",
-          "name": "clip",
-          "type": "CLIP",
-          "link": 1144
-        },
-        {
-          "localized_name": "text",
-          "name": "text",
-          "type": "STRING",
-          "widget": {
-            "name": "text"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "localized_name": "CONDITIONING",
-          "name": "CONDITIONING",
-          "type": "CONDITIONING",
-          "links": [
-            1134
-          ]
-        }
-      ],
-      "title": "Clip from additional prompts",
-      "properties": {
-        "Node name for S&R": "CLIPTextEncode",
-        "ue_properties": {
-          "widget_ue_connectable": {},
-          "input_ue_unconnectable": {},
-          "version": "7.5.2"
-        }
-      },
-      "widgets_values": [
-        "韩风冷色调网红美白滤镜，极致冷白皮，白嫩幼，overexposure，通体雪白。高清现实主义风格，细节丰富，动态光影，8K超清。"
-      ],
       "color": "#323",
       "bgcolor": "#535"
     },
@@ -333,9 +216,7 @@
           "localized_name": "CONDITIONING",
           "name": "CONDITIONING",
           "type": "CONDITIONING",
-          "links": [
-            1258
-          ]
+          "links": null
         }
       ],
       "properties": {
@@ -398,10 +279,7 @@
           "name": "CONDITIONING",
           "type": "CONDITIONING",
           "links": [
-            1128,
-            1135,
-            1148,
-            1160
+            1148
           ]
         }
       ],
@@ -461,10 +339,7 @@
           "name": "VAE",
           "type": "VAE",
           "links": [
-            1138,
-            1140,
-            1196,
-            1256
+            1140
           ]
         }
       ],
@@ -567,7 +442,7 @@
         "secondTabWidth": 65
       },
       "widgets_values": [
-        "泛黄，模糊，低分辨率，低质量图像，诡异的外观，多餘手臂, 多餘腿部，丑陋，躁点，网格感，JPEG压缩条纹，水印，乱码，意义不明的字符，"
+        "worst quality, low quality, bad anatomy, deformed hands, extra fingers, malformed limbs, distorted face, plastic skin, overly smooth skin, waxy skin, oversharpening, excessive skin retouching, blurry, jpeg artifacts, watermark, logo"
       ],
       "color": "#322",
       "bgcolor": "#533"
@@ -622,11 +497,9 @@
           "name": "CLIP",
           "type": "CLIP",
           "links": [
-            1144,
             1158,
             1212,
-            1213,
-            1220
+            1213
           ]
         }
       ],
@@ -707,8 +580,7 @@
           "type": "MODEL",
           "slot_index": 0,
           "links": [
-            1217,
-            1219
+            1217
           ]
         }
       ],
@@ -1055,10 +927,7 @@
           "localized_name": "LATENT",
           "name": "LATENT",
           "type": "LATENT",
-          "links": [
-            1137,
-            1170
-          ]
+          "links": null
         }
       ],
       "properties": {
@@ -1077,60 +946,16 @@
         "enable",
         180189265190043,
         "randomize",
-        16,
+        14,
         3,
         "dpmpp_2m_sde",
         "beta",
         0,
         14,
-        "enable"
+        "disable"
       ],
       "color": "#233",
       "bgcolor": "#355"
-    },
-    {
-      "id": 619,
-      "type": "ConditioningZeroOut",
-      "pos": [
-        -2552.0188740478798,
-        1792.271092776422
-      ],
-      "size": [
-        332.5142830095531,
-        26
-      ],
-      "flags": {},
-      "order": 51,
-      "mode": 0,
-      "inputs": [
-        {
-          "localized_name": "conditioning",
-          "name": "conditioning",
-          "type": "CONDITIONING",
-          "link": 1277
-        }
-      ],
-      "outputs": [
-        {
-          "localized_name": "CONDITIONING",
-          "name": "CONDITIONING",
-          "type": "CONDITIONING",
-          "links": [
-            1195
-          ]
-        }
-      ],
-      "properties": {
-        "Node name for S&R": "ConditioningZeroOut",
-        "ue_properties": {
-          "widget_ue_connectable": {},
-          "input_ue_unconnectable": {},
-          "version": "7.5.2"
-        }
-      },
-      "widgets_values": [],
-      "color": "#322",
-      "bgcolor": "#533"
     },
     {
       "id": 668,
@@ -1213,52 +1038,6 @@
       ],
       "color": "#223",
       "bgcolor": "#335"
-    },
-    {
-      "id": 654,
-      "type": "Seed (rgthree)",
-      "pos": [
-        -3017.796914540889,
-        2373.864578463961
-      ],
-      "size": [
-        315,
-        130
-      ],
-      "flags": {},
-      "order": 17,
-      "mode": 0,
-      "inputs": [],
-      "outputs": [
-        {
-          "dir": 4,
-          "name": "SEED",
-          "shape": 3,
-          "type": "INT",
-          "links": [
-            1261
-          ]
-        }
-      ],
-      "properties": {
-        "randomMax": 1125899906842624,
-        "randomMin": 0,
-        "ue_properties": {
-          "widget_ue_connectable": {},
-          "version": "7.5.2",
-          "input_ue_unconnectable": {}
-        },
-        "cnr_id": "rgthree-comfy",
-        "ver": "1.0.2512112053"
-      },
-      "widgets_values": [
-        521,
-        "",
-        "",
-        ""
-      ],
-      "color": "#232",
-      "bgcolor": "#353"
     },
     {
       "id": 638,
@@ -1521,8 +1300,7 @@
           "type": "CONDITIONING",
           "slot_index": 0,
           "links": [
-            1146,
-            1257
+            1146
           ]
         }
       ],
@@ -1595,9 +1373,7 @@
           "localized_name": "LATENT",
           "name": "LATENT",
           "type": "LATENT",
-          "links": [
-            1162
-          ]
+          "links": null
         }
       ],
       "properties": {
@@ -1611,7 +1387,7 @@
         "ver": "0.12.3"
       },
       "widgets_values": [
-        "bislerp",
+        "bicubic",
         1.5
       ],
       "color": "#323",
@@ -1660,7 +1436,6 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            1222,
             1223
           ]
         }
@@ -1694,7 +1469,7 @@
         "secondTabWidth": 65
       },
       "widgets_values": [
-        "MoodyRealMix-zit-write.safetensors",
+        "MoodyRealMix-zit-v6.safetensors",
         "default"
       ],
       "color": "#223",
@@ -1813,22 +1588,6 @@
       "INT"
     ],
     [
-      1137,
-      599,
-      0,
-      609,
-      0,
-      "LATENT"
-    ],
-    [
-      1138,
-      641,
-      0,
-      609,
-      1,
-      "VAE"
-    ],
-    [
       1139,
       638,
       0,
@@ -1843,14 +1602,6 @@
       610,
       1,
       "VAE"
-    ],
-    [
-      1144,
-      634,
-      0,
-      620,
-      0,
-      "CLIP"
     ],
     [
       1146,
@@ -2009,14 +1760,6 @@
       610,
       0,
       595,
-      0,
-      "*"
-    ],
-    [
-      1277,
-      627,
-      0,
-      619,
       0,
       "*"
     ],

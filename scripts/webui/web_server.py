@@ -351,6 +351,17 @@ def load_system_config() -> Dict[str, Any]:
             for k, v in defaults.items():
                 if k not in user_config:
                     user_config[k] = v
+            # 内置 workflows / workflows_aliases 以 workflows.json 为基底，用户配置仅作增量覆盖
+            merged_wfs = dict(defaults.get("workflows") or {})
+            if isinstance(user_config.get("workflows"), dict):
+                for wf_id, wf_cfg in user_config["workflows"].items():
+                    if isinstance(wf_cfg, dict):
+                        merged_wfs[wf_id] = wf_cfg
+            user_config["workflows"] = merged_wfs
+            merged_aliases = dict(defaults.get("workflows_aliases") or {})
+            if isinstance(user_config.get("workflows_aliases"), dict):
+                merged_aliases.update(user_config["workflows_aliases"])
+            user_config["workflows_aliases"] = merged_aliases
             user_config.pop("agent_backend", None)
             user_config["chat_mode"] = "cards"
             _hydrate_llm_config(user_config)

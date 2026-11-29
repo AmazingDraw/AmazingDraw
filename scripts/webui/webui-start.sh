@@ -9,12 +9,21 @@ WEBUI_PID_FILE="/tmp/amazing-draw-webui.pid"
 WEBUI_LOG="/tmp/amazing-draw-webui.log"
 DETACHED_SPAWN="$(cd "$SCRIPT_DIR/../gpu-pipeline" && pwd)/detached_spawn.py"
 
-# 自动探测具备 fastapi 的 python 解释器（兼容 Homebrew python3.14 与系统 Python 3.9 环境）
+# 自动探测具备 fastapi 的 Python 3.12 解释器（避免非交互环境落回系统旧版 Python）
 PYTHON_BIN="python3"
-if ! python3 -c "import fastapi" >/dev/null 2>&1; then
-  if /usr/bin/python3 -c "import fastapi" >/dev/null 2>&1; then
-    PYTHON_BIN="/usr/bin/python3"
-  fi
+_has_py312_fastapi() {
+  local bin="$1"
+  "$bin" -c "import sys, fastapi; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)" >/dev/null 2>&1
+}
+if ! _has_py312_fastapi "$PYTHON_BIN"; then
+  for _cand in python3.12 "$HOME/.local/bin/python3.12" /opt/homebrew/bin/python3.12 /usr/local/bin/python3.12; do
+    if command -v "$_cand" >/dev/null 2>&1 || [ -x "$_cand" ]; then
+      if _has_py312_fastapi "$_cand"; then
+        PYTHON_BIN="$_cand"
+        break
+      fi
+    fi
+  done
 fi
 
 if [ -f "$CONFIG_FILE" ]; then

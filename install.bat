@@ -11,7 +11,7 @@ exit /b %ERRORLEVEL%
 
 ########## AMAZINGDRAW_PS_BODY ##########
 # AmazingDraw Windows bootstrap
-# WANT_PY from native/*.pyd (cp312→3.12, cp39→3.9); mix or missing is fatal.
+# WANT_PY from native/*.pyd (cp312→3.12); mix or missing is fatal.
 # Embedded in install.bat after the POWERSHELL marker. Requires Windows PowerShell 5.1+.
 
 $ErrorActionPreference = 'Continue'
@@ -138,12 +138,8 @@ function Refresh-ProcessPath {
         'C:\Program Files\Git\usr\bin',
         (Join-Path $env:LocalAppData 'Programs\Python\Python312'),
         (Join-Path $env:LocalAppData 'Programs\Python\Python312\Scripts'),
-        (Join-Path $env:LocalAppData 'Programs\Python\Python39'),
-        (Join-Path $env:LocalAppData 'Programs\Python\Python39\Scripts'),
         'C:\Program Files\Python312',
-        'C:\Program Files\Python39',
-        'C:\Python312',
-        'C:\Python39'
+        'C:\Python312'
     )
     foreach ($p in $extras) {
         if ($p -and (Test-Path -LiteralPath $p)) {
@@ -156,29 +152,26 @@ function Refresh-ProcessPath {
 
 function Get-WantPythonFromPyds {
     if (-not (Test-Path -LiteralPath $NativeDir -PathType Container)) {
-        Fail "缺少目录 $NativeDir（内核）。请从 GitHub Releases 下载完整的 AmazingDraw-windows-cp39 或 cp312 压缩包。"
+        Fail "缺少目录 $NativeDir（内核）。请从 GitHub Releases 下载完整的 AmazingDraw-windows-cp312.zip 压缩包。"
     }
     $pyds = @(Get-ChildItem -LiteralPath $NativeDir -Filter *.pyd -File -ErrorAction SilentlyContinue)
     if ($pyds.Count -eq 0) {
-        Fail "native/ 内没有 .pyd。Windows 包必须含 win_amd64 内核；请重新下载 AmazingDraw-windows-cp39.zip 或 AmazingDraw-windows-cp312.zip。"
+        Fail "native/ 内没有 .pyd。Windows 包必须含 win_amd64 内核；请重新下载 AmazingDraw-windows-cp312.zip。"
     }
-    $has39 = $false
     $has312 = $false
     $unknown = New-Object System.Collections.Generic.List[string]
     foreach ($f in $pyds) {
         $n = $f.Name
         if ($n -match 'cp312|cpython-312') { $has312 = $true }
-        elseif ($n -match 'cp39|cpython-39') { $has39 = $true }
         else { [void]$unknown.Add($n) }
     }
-    if ($has39 -and $has312) {
-        Fail "native/ 同时含 Python 3.9 与 3.12 的 .pyd，禁止混装。请只保留与本包标签一致的一套。"
+    if ($has312 -and $unknown.Count -gt 0) {
+        Fail ("native/ 同时含 Python 3.12 与其它版本的 .pyd，禁止混装。示例: " + $unknown[0])
     }
-    if ($unknown.Count -gt 0 -and -not $has39 -and -not $has312) {
-        Fail ("无法从 native/*.pyd 文件名解析 Python 版本（需要 cp39 / cp312）。示例: " + $unknown[0])
+    if ($unknown.Count -gt 0 -and -not $has312) {
+        Fail ("native/*.pyd 不是 Python 3.12 (cp312) 内核；现行发行版仅支持 Python 3.12。示例: " + $unknown[0])
     }
     if ($has312) { return '3.12' }
-    if ($has39) { return '3.9' }
     Fail "无法从 native/*.pyd 判定所需 Python 版本。"
 }
 
@@ -217,7 +210,7 @@ function Find-MatchingPython([string]$Want) {
     $cands = New-Object System.Collections.Generic.List[string]
     $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
     if ($pyLauncher) {
-        $flag = switch ($Want) { '3.12' { '-3.12' } '3.9' { '-3.9' } default { $null } }
+        $flag = if ($Want -eq '3.12') { '-3.12' } else { $null }
         if ($flag) {
             try {
                 $exe = & py $flag -c "import sys; print(sys.executable)" 2>$null
@@ -225,15 +218,12 @@ function Find-MatchingPython([string]$Want) {
             } catch {}
         }
     }
-    $names = @()
-    if ($Want -eq '3.12') { $names = @('python3.12', 'python312', 'python3', 'python') }
-    elseif ($Want -eq '3.9') { $names = @('python3.9', 'python39', 'python3', 'python') }
-    else { $names = @('python3', 'python') }
+    $names = @('python3.12', 'python312', 'python3', 'python')
     foreach ($n in $names) {
         $cmd = Get-Command $n -ErrorAction SilentlyContinue
         if ($cmd -and $cmd.Source) { [void]$cands.Add($cmd.Source) }
     }
-    $rel = if ($Want -eq '3.12') { @('Python312', 'Python3.12') } else { @('Python39', 'Python3.9') }
+    $rel = @('Python312', 'Python3.12')
     $roots = @(
         (Join-Path $env:LocalAppData 'Programs\Python'),
         ${env:ProgramFiles},
@@ -528,12 +518,8 @@ if ($env:OS -ne 'Windows_NT') {
 Invoke-PrereqCheck
 
 $WantPy = Get-WantPythonFromPyds
-$PyWingetId = if ($WantPy -eq '3.12') { 'Python.Python.3.12' } else { 'Python.Python.3.9' }
-$PyFtpCandidates = if ($WantPy -eq '3.12') {
-    @('3.12.11', '3.12.10', '3.12.9', '3.12.8', '3.12.7')
-} else {
-    @('3.9.13', '3.9.12')
-}
+$PyWingetId = 'Python.Python.3.12'
+$PyFtpCandidates = @('3.12.11', '3.12.10', '3.12.9', '3.12.8', '3.12.7')
 
 $IsArm64Os = Test-IsArm64Windows
 

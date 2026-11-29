@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AmazingDraw install wizard helpers (Python 3.9+).
+"""AmazingDraw install wizard helpers (Python 3.12).
 
 Called from install.sh after detect_local_deps.
 
@@ -54,14 +54,19 @@ WORKFLOW_MODELS: Dict[str, List[Tuple[str, str, str]]] = {
         ("VAE", "qwen_image_vae.safetensors", "vae"),
     ],
     "moody_moss": [
-        ("扩散模型 DiT", "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors", "diffusion_models"),
+        ("扩散模型 DiT", "Moody-Moss-Mix-V6-fp8.safetensors", "diffusion_models"),
+        ("文本编码器", "qwen3.5_9b_int8_convrot.safetensors", "text_encoders"),
+        ("VAE", "flux2-vae.safetensors", "vae"),
+    ],
+    "moody_moss_dual": [
+        ("扩散模型 DiT", "Moody-Moss-Mix-V6-fp8.safetensors", "diffusion_models"),
         ("文本编码器", "qwen3.5_9b_int8_convrot.safetensors", "text_encoders"),
         ("VAE", "flux2-vae.safetensors", "vae"),
     ],
 }
 MOODY_MODELS: List[Tuple[str, str, str]] = WORKFLOW_MODELS["moody_zib_zit"]
 
-DEFAULT_WF_JSON = "Moody_Moss_Standard_25步_CFG3.json"
+DEFAULT_WF_JSON = "Moody_Moss_Standard_25步_CFG3_768x1152.json"
 DEFAULT_WF_ID = "moody_moss"
 
 
@@ -442,7 +447,7 @@ def print_model_checklist(
         wf_names = {
             "moody_zib_zit": "Moody ZIB+ZIT（Z-Image 双采样）",
             "krea2_turbo": "Moody Krea Mix 6（Krea 2 Turbo 极速成片）",
-            "moody_moss": "Moody Moss Mix 4.1（MOSS Image DiT 架构）",
+            "moody_moss": "Moody Moss Mix V6（MOSS Image DiT 架构）",
         }
         wf_name = wf_names.get(wf_id, wf_id)
         _eprint("============================================================")
@@ -980,7 +985,7 @@ def cmd_workflow_step(args: argparse.Namespace) -> int:
 
     _eprint("")
     _eprint("工作流选项：")
-    _eprint("  1  使用默认 Moody Moss Mix 4.1（推荐，MOSS Image）")
+    _eprint("  1  使用默认 Moody Moss Mix V6（推荐，MOSS Image）")
     _eprint("  k  切换为 Moody Krea Mix 6（Krea 2 Turbo 极速成片，8步CFG1）")
     _eprint("  z  切换为 Moody ZIB+ZIT（Z-Image 写真双采样）")
     _eprint("  2  导入我自己的工作流 JSON")
@@ -1112,7 +1117,7 @@ def cmd_workflow_step(args: argparse.Namespace) -> int:
             )
 
     _eprint("")
-    _eprint("可跳过进阶配置，或查阅 doc/CONFIG_GUIDE.md / config.example.json 里 moody_zib_zit 示例。")
+    _eprint("可跳过进阶配置，或查阅 doc/webui/CONFIG_GUIDE.md / card_engine_core/native/config/workflows.json 里内置工作流示例。")
     append_install_report_note(config, "\n".join(note_lines))
     _out(str(dest))
     return EXIT_OK

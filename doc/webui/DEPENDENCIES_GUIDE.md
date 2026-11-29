@@ -16,7 +16,7 @@
 - **操作系统**：macOS (Apple Silicon / Intel)、Windows 10/11
 - **终端 Shell**：`bash` 终端
 - **基础工具链**：
-  - [`python3`](https://www.python.org/downloads/)（引擎只认两套 Python：**3.9**（zip 标 `cp39`）和 **3.12**（zip 标 `cp312`）。必须和压缩包文件名一致，不要用 3.10 / 3.11。Apple 自带 `/usr/bin/python3` 是 3.9，请下 cp39。ComfyUI 用它自己的 venv，可以和引擎不是同一个。不要把 `.so` 和 `.pyd` 混放，也不要混 3.9/3.12 native）
+  - [`python3`](https://www.python.org/downloads/)（引擎统一要求 **Python 3.12**，对应发行包 `cp312`。不要用 3.9 / 3.10 / 3.11 / 3.13+；macOS 自带 `/usr/bin/python3` 为 3.9，请安装 Python 3.12，如 `uv python install 3.12` 或 `brew install python@3.12`。ComfyUI 用它自己的 venv，可以和引擎不是同一个。不要把 `.so` 和 `.pyd` 混放）
   - [`pip`](https://pip.pypa.io/en/stable/installation/)（Python 包管理器）
   - [`git`](https://git-scm.com/)（版本控制与插件同步）
   - [`curl`](https://curl.se/)（网络请求与后端通信）
@@ -29,14 +29,14 @@ macOS 可用 [Homebrew](https://brew.sh/)；Windows 也可用 [`uv`](https://git
 
 | 平台 | Python 获取 | bash 获取 | 内核产物 |
 | :--- | :--- | :--- | :--- |
-| macOS | 安装器 / [Homebrew](https://brew.sh/) / [`uv`](https://github.com/astral-sh/uv) | 自带 bash | 本机编译 `native/*.so`（`cpython-39-darwin` / `cpython-312-darwin`，与 zip 的 `cp39` / `cp312` 对应） |
-| Windows | 安装器 / [`uv`](https://github.com/astral-sh/uv) | **[Git for Windows](https://git-scm.com/download/win)（Git Bash）** | CI 编译 `native/*.pyd`（cpython-3x-win_amd64） |
+| macOS | 安装器 / [Homebrew](https://brew.sh/) / [`uv`](https://github.com/astral-sh/uv) | 自带 bash | 本机编译 `native/*.so`（`cpython-312-darwin`） |
+| Windows | 安装器 / [`uv`](https://github.com/astral-sh/uv) | **[Git for Windows](https://git-scm.com/download/win)（Git Bash）** | CI 编译 `native/*.pyd`（`cp312-win_amd64`） |
 
 ### 1.2 Windows 特别说明
 
 Windows 下 bash 由 **[Git for Windows](https://git-scm.com/download/win)** 提供（Git Bash），补上后 shell 管线（`gpu-pipeline/*.sh`）才能运行。安装页：[git-scm.com/download/win](https://git-scm.com/download/win)。**Windows 发行包尚未在实机上测试。**
 
-⚠️ **关键**：Windows 内核是 `.pyd`（非 macOS 的 `.so`），且 `.pyd` 的 Python 主版本必须与运行环境一致（必须与 zip 标签一致：`cp39` 跑 3.9，`cp312` 跑 3.12）。只装 [Git for Windows](https://git-scm.com/download/win)、不配对应 `.pyd`，内核无法加载（详见 §8）。
+⚠️ **关键**：Windows 内核是 `.pyd`（非 macOS 的 `.so`），且 `.pyd` 的 Python 主版本必须与运行环境一致（固定 **Python 3.12**）。只装 [Git for Windows](https://git-scm.com/download/win)、不配对应 `.pyd`，内核无法加载（详见 §8）。
 
 
 ---
@@ -219,14 +219,14 @@ curl -fsS "<llm.base_url>/models" && echo "✅ LLM /v1 可用"
 | 项 | macOS | Windows |
 | :--- | :--- | :--- |
 | 内核 | 本机编译 `native/*.so` | CI 编译 `native/*.pyd` |
-| Python 版本 | 必须和 zip 标签一致（`cp39`→3.9，`cp312`→3.12；Apple 自带 3.9 请下 cp39） | **必须与 .pyd 编译版本一致** |
+| Python 版本 | **3.12**（`cp312`） | **3.12**（必须与 `.pyd` 编译版本一致） |
 | bash | 自带 | **[Git for Windows](https://git-scm.com/download/win)（Git Bash）** |
 | [ComfyUI](https://github.com/comfyanonymous/ComfyUI) | 支持 | 支持（有 Windows 版） |
 
 ### 8.2 Windows 装机清单（按序）
 
 1. **[Git for Windows](https://git-scm.com/download/win)** → 提供 Git Bash
-2. **[Python 3.9 或 3.12](https://www.python.org/downloads/)**（必须和 zip 标签一致：`cp39`→3.9，`cp312`→3.12）
+2. **[Python 3.12](https://www.python.org/downloads/)**（x64 / amd64，必须与 `.pyd` 编译版本一致）
 3. **pip 安装依赖**（§2 命令）
 4. **放置 `.pyd`** 到 `card_engine_core/native/`（CI 编译产物，随发行版分发）
 5. **安装 [ComfyUI](https://github.com/comfyanonymous/ComfyUI)**（Windows 版）；独立 LLM 在配置页填 OpenAI 兼容 Base URL

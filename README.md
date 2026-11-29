@@ -7,7 +7,7 @@
   <a href="https://github.com/AmazingDraw/AmazingDraw/releases"><img src="https://img.shields.io/github/downloads/AmazingDraw/AmazingDraw/total?style=flat&color=success" alt="Downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="License MIT"></a>
   <a href="https://github.com/AmazingDraw/AmazingDraw/releases"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey?style=flat" alt="macOS | Windows"></a>
-  <a href="https://github.com/AmazingDraw/AmazingDraw/releases"><img src="https://img.shields.io/badge/python-3.9%20%7C%203.12-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.9 | 3.12"></a>
+  <a href="https://github.com/AmazingDraw/AmazingDraw/releases"><img src="https://img.shields.io/badge/python-3.12-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.12"></a>
 </p>
 
 <p align="center">
@@ -46,12 +46,10 @@
 
 | 包 | 系统 | Python |
 | --- | --- | --- |
-| `AmazingDraw-darwin-cp39.zip` | macOS | 3.9（Apple 自带 `/usr/bin/python3` 用这个） |
-| `AmazingDraw-darwin-cp312.zip` | macOS | 3.12 |
-| `AmazingDraw-windows-cp39.zip` | Windows | 3.9 |
-| `AmazingDraw-windows-cp312.zip` | Windows | 3.12 |
+| `AmazingDraw-darwin-cp312.zip` | macOS | **3.12** |
+| `AmazingDraw-windows-cp312.zip` | Windows | **3.12** |
 
-跑 WebUI / CLI 的 Python **必须和 zip 标签一致**。内核在 `card_engine_core/native/`，`assets.bin` 必须同树；不要混 `.so` / `.pyd`，也不要混用 3.9 / 3.12。解压目录不要拆散、不要解进 ComfyUI。
+跑 WebUI / CLI 统一要求 **Python 3.12**（macOS 缺失时 `install.sh` 可通过 `uv` / Homebrew 自动安装并配置 `~/.local/bin/python3`；Windows 双击 `install.bat` 同样会自动补齐）。内核在 `card_engine_core/native/`，`assets.bin` 必须同树；不要混 `.so` / `.pyd`。解压目录不要拆散、不要解进 ComfyUI。
 
 **Windows 补充**：双击 `install.bat`（cmd / PowerShell 同样可以）。缺 Git Bash 或匹配的 **x64 Python** 时会尝试自动补（优先 winget）。ARM64 请仍用 x64 Git/Python。免确认：`install.bat -Yes` 或 `AMAZINGDRAW_INSTALL_YES=1`。已装好 Git Bash 时也可 `bash install.sh`（PowerShell 不能直接跑 `install.sh`）。默认自动探测 C–H 盘常见 ComfyUI 目录与便携包/整合包；极偏路径可先设 `COMFYUI_DIR`。
 
