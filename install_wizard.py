@@ -42,9 +42,8 @@ SKIP_TOKENS = frozenset({"", "s", "skip", "稍后", "S", "SKIP"})
 
 # Workflow models (relative to $COMFYUI_DIR/models/)
 WORKFLOW_MODELS: Dict[str, List[Tuple[str, str, str]]] = {
-    "moody_zib_zit": [
-        ("一阶段 UNET（ZIB）", "MoodyWildMix-zib-base.safetensors", "diffusion_models"),
-        ("二阶段 UNET（ZIT）", "MoodyRealMix-zit-write.safetensors", "diffusion_models"),
+    "moody_zit": [
+        ("扩散模型 UNET（ZIT）", "MoodyRealMix-zit-v6.safetensors", "diffusion_models"),
         ("文本编码器", "qwen_3_4b.safetensors", "text_encoders"),
         ("VAE", "ae.safetensors", "vae"),
     ],
@@ -64,7 +63,7 @@ WORKFLOW_MODELS: Dict[str, List[Tuple[str, str, str]]] = {
         ("VAE", "flux2-vae.safetensors", "vae"),
     ],
 }
-MOODY_MODELS: List[Tuple[str, str, str]] = WORKFLOW_MODELS["moody_zib_zit"]
+MOODY_MODELS: List[Tuple[str, str, str]] = WORKFLOW_MODELS["moody_zit"]
 
 DEFAULT_WF_JSON = "Moody_Moss_Standard_25步_CFG3_768x1152.json"
 DEFAULT_WF_ID = "moody_moss"
@@ -406,12 +405,12 @@ def check_comfy_venv_aimdo(comfy: Optional[Path]) -> None:
 
 
 def scan_workflow_models(
-    comfyui: Optional[Path], wf_id: str = "moody_zib_zit"
+    comfyui: Optional[Path], wf_id: str = "moody_zit"
 ) -> List[Tuple[str, str, str, bool]]:
     """Return list of (label, filename, rel_subdir, found) for given workflow."""
     rows: List[Tuple[str, str, str, bool]] = []
     models_root = (comfyui / "models") if comfyui is not None else None
-    model_list = WORKFLOW_MODELS.get(wf_id, WORKFLOW_MODELS["moody_zib_zit"])
+    model_list = WORKFLOW_MODELS.get(wf_id, WORKFLOW_MODELS["moody_zit"])
     for label, fname, sub in model_list:
         found = False
         if models_root is not None:
@@ -431,7 +430,7 @@ def scan_workflow_models(
 
 def scan_moody_models(comfyui: Optional[Path]) -> List[Tuple[str, str, str, bool]]:
     """Return list of (label, filename, rel_subdir, found)."""
-    return scan_workflow_models(comfyui, "moody_zib_zit")
+    return scan_workflow_models(comfyui, "moody_zit")
 
 
 def print_model_checklist(
@@ -445,7 +444,7 @@ def print_model_checklist(
             pass
     else:
         wf_names = {
-            "moody_zib_zit": "Moody ZIB+ZIT（Z-Image 双采样）",
+            "moody_zit": "Moody RealMix ZIT V6（Z-Image 单模型双采）",
             "krea2_turbo": "Moody Krea Mix 6（Krea 2 Turbo 极速成片）",
             "moody_moss": "Moody Moss Mix V6（MOSS Image DiT 架构）",
         }
@@ -987,7 +986,7 @@ def cmd_workflow_step(args: argparse.Namespace) -> int:
     _eprint("工作流选项：")
     _eprint("  1  使用默认 Moody Moss Mix V6（推荐，MOSS Image）")
     _eprint("  k  切换为 Moody Krea Mix 6（Krea 2 Turbo 极速成片，8步CFG1）")
-    _eprint("  z  切换为 Moody ZIB+ZIT（Z-Image 写真双采样）")
+    _eprint("  z  切换为 Moody ZIT（Z-Image 双采样 12步 CFG1）")
     _eprint("  2  导入我自己的工作流 JSON")
     _eprint("  s  跳过")
     choice = ask_line("请选择 [1/k/z/2/s]（默认 1）：").strip().lower()
@@ -1005,9 +1004,9 @@ def cmd_workflow_step(args: argparse.Namespace) -> int:
         print_model_checklist(comfy, root=root, wf_id="krea2_turbo")
         return EXIT_OK
     if choice in ("z", "zi"):
-        _eprint("✓ 已切换默认工作流为 moody_zib_zit。")
-        merge_config(config, {"default_workflow": "moody_zib_zit"})
-        print_model_checklist(comfy, root=root, wf_id="moody_zib_zit")
+        _eprint("✓ 已切换默认工作流为 moody_zit。")
+        merge_config(config, {"default_workflow": "moody_zit"})
+        print_model_checklist(comfy, root=root, wf_id="moody_zit")
         return EXIT_OK
 
     if choice not in ("2", "c", "custom"):
@@ -1322,7 +1321,7 @@ def cmd_readiness_summary(args: argparse.Namespace) -> int:
     wf_labels = {
         "moody_moss": "Moody Moss Mix",
         "krea2_turbo": "Moody Krea Mix",
-        "moody_zib_zit": "Moody ZIB+ZIT",
+        "moody_zit": "Moody RealMix ZIT V6",
     }
     wf_label = wf_labels.get(active_wf, f"{active_wf} 模型")
     model_rows = scan_workflow_models(comfy, active_wf)

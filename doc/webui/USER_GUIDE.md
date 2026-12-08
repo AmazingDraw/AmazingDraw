@@ -74,7 +74,7 @@
 | :--- | :--- |
 | 模型 | OpenAI 兼容 Base URL + 主模型。独立调用总闸默认开，可按节点关。不替代出图模型 |
 | 路径 | `output_dir`、归档、灵感库、ComfyUI 目录 |
-| 工作流 | 默认 Comfy workflow（现默认 Moody ZIB+ZIT） |
+| 工作流 | 默认 Comfy workflow（支持 Moody Moss / Moody Krea 2 / Moody RealMix ZIT） |
 | 画幅 | 竖 / 横 / 方 / 宽屏 |
 | 算法 | 防重复冷却、自动横屏、特殊视角等 |
 | 投递 | 发图到 WebUI、Telegram |

@@ -1215,10 +1215,20 @@ def cmd_terminate() -> int:
         GPU_LOCK.unlink(missing_ok=True)
     if can_stop_backend:
         try:
+            try:
+                _scripts_root = str(Path(__file__).resolve().parent.parent)
+                if _scripts_root not in sys.path:
+                    sys.path.insert(0, _scripts_root)
+                from amazingdraw_paths import find_bash as _find_bash
+                _bash_bin = _find_bash()
+            except Exception:
+                _bash_bin = 'bash'
             subprocess.run(
-                ['bash', str(COMFYUI_START), 'stop'],
+                [_bash_bin, str(COMFYUI_START), 'stop'],
                 capture_output=True,
                 text=True,
+                encoding='utf-8',
+                errors='replace',
                 timeout=30,
             )
         except Exception as exc:
@@ -1232,6 +1242,8 @@ def cmd_terminate() -> int:
             [sys.executable, str(QUEUE_SCRIPT), 'drafts', '--clean'],
             capture_output=True,
             text=True,
+            encoding='utf-8',
+            errors='replace',
             timeout=10,
         )
         draft_ack = _last_json_line(draft_proc.stdout)

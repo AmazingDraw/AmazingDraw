@@ -652,7 +652,7 @@ def get_card(card_id: str):
                     "width": 512,
                     "height": 768,
                     "seed": None,
-                    "workflow_config": "moody_zib_zit"
+                    "workflow_config": "moody_zit"
                 },
                 "delivery": {
                     "reply_id": None
@@ -1204,8 +1204,14 @@ def direct_submit_api(req: Dict[str, Any]):
     except Exception as ex_chat:
         print(f"Pre-pending chat history failed for card {card_id}: {ex_chat}")
 
+    try:
+        from amazingdraw_paths import find_bash as _find_bash
+        _bash_bin = _find_bash()
+    except Exception:
+        _bash_bin = "bash"
+
     cmd = [
-        "bash",
+        _bash_bin,
         str(SCRIPT_DIR.parent / "gpu-pipeline" / "cu-submit.sh"),
         "--raw",
         "--prompt", prompt,
@@ -1232,7 +1238,7 @@ def direct_submit_api(req: Dict[str, Any]):
         cmd += ["--style", str(style_val)]
         
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         if res.returncode != 0:
             raise Exception(res.stderr.strip() or res.stdout.strip())
         ack: Dict[str, Any] = {}

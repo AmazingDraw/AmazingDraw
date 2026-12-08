@@ -1,11 +1,12 @@
 {
   "default_workflow": "moody_moss",
   "aliases": {
-    "zi": "moody_zib_zit",
-    "z": "moody_zib_zit",
-    "zimage": "moody_zib_zit",
-    "z-image": "moody_zib_zit",
-    "moody_zib_zit": "moody_zib_zit",
+    "zi": "moody_zit",
+    "z": "moody_zit",
+    "zimage": "moody_zit",
+    "z-image": "moody_zit",
+    "moody_zit": "moody_zit",
+    "moody_zib_zit": "moody_zit",
     "krea": "krea2_turbo",
     "krea2": "krea2_turbo",
     "krea2_turbo": "krea2_turbo",
@@ -17,43 +18,38 @@
     "moody_moss_dual": "moody_moss_dual"
   },
   "workflows": {
-    "moody_zib_zit": {
-      "name": "Moody ZIB+ZIT · 512×768→768×1152",
+    "moody_zit": {
+      "name": "Moody RealMix ZIT V6 · 512×768→768×1152",
       "family": "zi",
       "family_label": "Z-Image",
       "short_label": "Z-Image",
       "celebrity_pool": "z",
       "lora_subdir": "girls_like_zi",
       "lora_input_key": "LORA_1",
-      "workflow_path": "workflows/Moody_ZIB_ZIT_20步_CFG3_512x768.json",
-      "filename_prefix": "Moody",
+      "workflow_path": "workflows/Moody_ZIT_双采_12步_CFG1_512x768.json",
+      "filename_prefix": "Moody-ZIT",
       "prompt_nodes": [
-        "627",
-        "660"
+        "627"
       ],
-      "negative_nodes": [
-        "674"
-      ],
-      "negative_text": "worst quality, low quality, bad anatomy, deformed hands, extra fingers, malformed limbs, distorted face, plastic skin, overly smooth skin, waxy skin, oversharpening, excessive skin retouching, blurry, jpeg artifacts, watermark, logo",
+      "negative_nodes": [],
+      "negative_text": "",
       "lora_nodes": [
-        "632",
-        "671"
+        "822"
       ],
       "seed_nodes": [
-        "649",
-        "688"
+        "649"
       ],
       "size_nodes": [
-        "606"
+        "698"
       ],
       "seed_type": "rgthree",
-      "deforum_fix": true,
+      "deforum_fix": false,
       "link_key": "links",
       "node_key": "nodes",
       "prompt_style": "photorealistic_portrait",
-      "description": "Moody ZIB+ZIT 双阶段素人/明星写真，20有效步，512x768初始→768x1152输出，支持 girls_like_zi LoRA",
+      "description": "Moody RealMix ZIT V6 单模型双采 · 12有效步 CFG1 · 一段 0→7 (dpmpp_2m_sde/beta) → bislerp ×1.5 → 二段 4→9 (dpmpp_2m_sde/sgm_uniform) · 512×768→768×1152 · 支持 girls_like_zi LoRA",
       "node_input_overrides": {},
-      "default_steps": 20,
+      "default_steps": 12,
       "default_width": 512,
       "default_height": 768,
       "resolution_presets": {

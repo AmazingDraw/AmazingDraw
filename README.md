@@ -72,7 +72,7 @@
 
 - **moss / moss_dual**：Moody Moss Mix V6（默认推荐，MOSS Image DiT，标准 25 步 CFG3 / 双采 512×768→768×1152）
 - **krea**：Moody Krea 2 Mix（Krea 2 Turbo 极速成片，8 步 CFG1）
-- **zi**：Moody ZIB+ZIT（Z-Image 真实感双采样：Moody Wild Mix ZIB + Moody Real Mix ZIT V6）
+- **zi**：Moody RealMix ZIT V6（Z-Image 单模型双阶段潜空间放大，12 有效步 CFG1）
 
 **WebUI**（可选）：
 

@@ -137,7 +137,7 @@ def init_logger():
 
 log = init_logger()
 # 明星池统一从 card-engine 的 role_resolver 读取，保持与建卡阶段同一份角色配置
-# z=Z-Image 系（moody_zib_zit / moody_moss）、krea2=Krea 2 人物包、flux=Flux GGUF
+# z=Z-Image 系（moody_zit / moody_moss）、krea2=Krea 2 人物包、flux=Flux GGUF
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'card-engine'))
 from resolver import role_resolver
 
@@ -157,8 +157,8 @@ def _resolve_builtin_aliases() -> dict:
         return get_builtin_aliases()
     except Exception:
         return {
-            "zi": "moody_zib_zit",
-            "z": "moody_zib_zit",
+            "zi": "moody_zit",
+            "z": "moody_zit",
             "krea": "krea2_turbo",
             "moody_moss": "moody_moss",
             "moodymoss": "moody_moss",
@@ -177,7 +177,7 @@ def load_workflow_defaults() -> dict:
     if isinstance(live_cfg.get("workflows_aliases"), dict):
         merged_aliases.update(live_cfg["workflows_aliases"])
     return {
-        "default_workflow": live_cfg.get("default_workflow", "moody_zib_zit"),
+        "default_workflow": live_cfg.get("default_workflow", "moody_moss"),
         "lock_size_to_workflow": live_cfg.get("lock_size_to_workflow", True),
         "aliases": merged_aliases,
     }
@@ -208,6 +208,7 @@ WIDGET_NAMES = {
     "KSampler": ["seed", "control_after_generate", "steps", "cfg", "sampler_name", "scheduler", "denoise"],
     "KSamplerAdvanced": ["add_noise", "noise_seed", "control_after_generate", "steps", "cfg", "sampler_name", "scheduler", "start_at_step", "end_at_step", "return_with_leftover_noise"],
     "ModelSamplingAuraFlow": ["shift"],
+    "LatentUpscaleBy": ["upscale_method", "scale_by"],
     "SeedNode": ["seed", "control_after_generate"],
 }
 
@@ -294,7 +295,7 @@ def normalize_workflow_name(mode: str) -> str:
     """别名 → 工作流 ID（大小写不敏感）；空值取 default_workflow；未命中别名则原样返回。"""
     defaults = load_workflow_defaults()
     aliases = defaults.get('aliases') or {}
-    raw = str(mode or defaults.get('default_workflow') or 'moody_zib_zit').strip()
+    raw = str(mode or defaults.get('default_workflow') or 'moody_moss').strip()
     lowered = raw.lower()
     if lowered in aliases:
         return aliases[lowered]
@@ -303,7 +304,7 @@ def normalize_workflow_name(mode: str) -> str:
 
 def get_default_workflow_name() -> str:
     defaults = load_workflow_defaults()
-    return normalize_workflow_name(defaults.get('default_workflow') or 'moody_zib_zit')
+    return normalize_workflow_name(defaults.get('default_workflow') or 'moody_moss')
 
 
 def load_workflow_config(mode: str) -> dict:

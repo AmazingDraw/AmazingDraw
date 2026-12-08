@@ -63,9 +63,11 @@ stop_all() {
         cat "$COMFY_PID_FILE" 2>/dev/null || true
         printf '\n'
       fi
-      pgrep -f '/Applications/ComfyUI.app/Contents/Resources/ComfyUI/main.py' || true
-      pgrep -f 'ComfyUI/main.py' || true
-      pgrep -f 'multiprocessing.resource_tracker' || true
+      if command -v pgrep >/dev/null 2>&1; then
+        pgrep -f '/Applications/ComfyUI.app/Contents/Resources/ComfyUI/main.py' || true
+        pgrep -f 'ComfyUI/main.py' || true
+        pgrep -f 'multiprocessing.resource_tracker' || true
+      fi
     } | awk 'NF' | sort -u | tr '\n' ' ' )
 
   if [ -z "${COMFY_PIDS// /}" ]; then

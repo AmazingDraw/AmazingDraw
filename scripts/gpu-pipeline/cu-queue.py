@@ -52,7 +52,48 @@ from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import Iterator, Optional, Union
-import fcntl
+
+try:
+    import fcntl  # type: ignore[import-not-found]
+except ImportError:
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import msvcrt  # type: ignore[import-not-found]
+except ImportError:
+    msvcrt = None  # type: ignore[assignment]
+
+
+def _lock_file_exclusive_nb(handle) -> None:
+    """跨平台非阻塞排他文件锁；锁被占用时统一抛 BlockingIOError。"""
+    if fcntl is not None:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+    if msvcrt is not None:
+        try:
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write("\0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            return
+        except (OSError, PermissionError) as exc:
+            raise BlockingIOError(str(exc)) from exc
+    raise RuntimeError("No file locking backend (fcntl/msvcrt) available")
+
+
+def _unlock_file(handle) -> None:
+    """跨平台释放文件锁。"""
+    if fcntl is not None:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        return
+    if msvcrt is not None:
+        try:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
 
 _SCRIPTS_ROOT = str(Path(__file__).resolve().parent.parent)
 if _SCRIPTS_ROOT not in sys.path:
@@ -89,7 +130,7 @@ def acquire_queue_lock(timeout_sec: float = 30.0) -> bool:
     lock_path = WORK_DIR / "cu-queue.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        _lock_file_fd = open(lock_path, "a")
+        _lock_file_fd = open(lock_path, "a+")
     except Exception as e:
         print(f"⚠️ Warning: Failed to open queue lock: {e}", file=sys.stderr)
         return False
@@ -97,7 +138,7 @@ def acquire_queue_lock(timeout_sec: float = 30.0) -> bool:
     deadline = time.monotonic() + max(0.0, float(timeout_sec))
     while True:
         try:
-            fcntl.flock(_lock_file_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _lock_file_exclusive_nb(_lock_file_fd)
             return True
         except BlockingIOError:
             if time.monotonic() >= deadline:
@@ -640,7 +681,7 @@ class QueueStore:
         try:
             while True:
                 try:
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    _lock_file_exclusive_nb(handle)
                     break
                 except BlockingIOError:
                     if time.monotonic() >= deadline:
@@ -649,7 +690,7 @@ class QueueStore:
             yield
         finally:
             try:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+                _unlock_file(handle)
             except OSError:
                 pass
             handle.close()

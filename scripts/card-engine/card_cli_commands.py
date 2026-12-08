@@ -124,11 +124,22 @@ def run_script(script_name, *args, **kwargs):
         print(f"⚠️  {script_name} 失败: {err[:200]}")
     return (result.stdout or "").strip()
 
+def _find_bash_bin() -> str:
+    try:
+        scripts_root = str(SCRIPT_DIR.parent)
+        if scripts_root not in sys.path:
+            sys.path.insert(0, scripts_root)
+        from amazingdraw_paths import find_bash
+        return find_bash()
+    except Exception:
+        return "bash"
+
+
 def run_bash(script_name, *args, input_str=None, env=None):
     """调用同目录 bash 脚本；env 可注入 PERSPECTIVE_KEY 等旁路标记。"""
     import os as _os
     script = SCRIPT_DIR.parent / script_name
-    cmd = ["bash", str(script)] + list(args)
+    cmd = [_find_bash_bin(), str(script)] + list(args)
     run_env = _os.environ.copy()
     if env:
         run_env.update(env)
@@ -1724,7 +1735,7 @@ def _submit_card_unlocked(args):
         return
 
     print(f"🚀 提交 {card['card_id']} ...")
-    result = subprocess.run(["bash"] + submit_args, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([_find_bash_bin()] + submit_args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     out_stdout = mask_text(result.stdout, card) if is_blind_card(card) else result.stdout
     print(out_stdout)
     ack = {}
@@ -1973,7 +1984,7 @@ def cmd_progress(args):
     # 1. 基础 progress/health
     progress_script = SCRIPT_DIR.parent / "gpu-pipeline" / "cu-progress.sh"
     if progress_script.exists():
-        result = subprocess.run(["bash", str(progress_script)], capture_output=True, text=True, timeout=5)
+        result = subprocess.run([_find_bash_bin(), str(progress_script)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
         print(result.stdout.strip())
     else:
         print("⚠️  cu-progress.sh 不存在")
@@ -2069,7 +2080,7 @@ def cmd_direct(args):
         return
 
     print("🚀 提交直投任务...")
-    result = subprocess.run(["bash"] + submit_args, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([_find_bash_bin()] + submit_args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     print(result.stdout)
     if result.returncode != 0:
         print(result.stderr[:500])
@@ -2079,6 +2090,7 @@ def cmd_direct(args):
 _RERENDER_WORKFLOW_SLUGS = {
     "moody_moss": "moss",
     "moody_moss_dual": "moss2",
+    "moody_zit": "zi",
     "moody_zib_zit": "zi",
     "krea2_turbo": "krea",
 }
@@ -2382,7 +2394,7 @@ def cmd_rerender(args):
         return
 
     print("🚀 提交重渲任务...")
-    result = subprocess.run(["bash"] + submit_args, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([_find_bash_bin()] + submit_args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     print(result.stdout)
     if result.returncode != 0:
         print(result.stderr[:500])
@@ -2754,7 +2766,7 @@ def cmd_search(args):
     if getattr(args, "person", None):
         has_query = True
         q = str(args.person).strip().lower()
-        print(f"🔍 正在检索角色库/身份库，关键字: '{q}' ...\n")
+        print(f"🔍 正在检索素人身份库/明星库，关键字: '{q}' ...\n")
         
         matches = []
         try:
@@ -2779,7 +2791,37 @@ def cmd_search(args):
                     })
         except Exception:
             pass
-                
+
+        celeb_matches = []
+        try:
+            from resolver.role_resolver import CONFIG_DIR as _CELEB_CONFIG_DIR, is_celebrity_disabled
+            celebs_path = _CELEB_CONFIG_DIR / "celebrities.json"
+            if celebs_path.exists():
+                raw_celebs = json.loads(celebs_path.read_text(encoding="utf-8"))
+                for pool_name, pool in raw_celebs.items():
+                    if not isinstance(pool, dict):
+                        continue
+                    for lora_key, val in pool.items():
+                        name = val[0] if isinstance(val, (list, tuple)) and val else str(val)
+                        trig = val[1] if isinstance(val, (list, tuple)) and len(val) > 1 else name
+                        match_text = " ".join([str(name), str(trig), str(lora_key)]).lower()
+                        if q in match_text:
+                            for entry in celeb_matches:
+                                if entry["name"] == name:
+                                    if pool_name not in entry["pools"]:
+                                        entry["pools"].append(pool_name)
+                                    break
+                            else:
+                                celeb_matches.append({
+                                    "name": str(name),
+                                    "trigger": str(trig),
+                                    "lora_key": str(lora_key),
+                                    "pools": [pool_name],
+                                    "disabled": is_celebrity_disabled(str(name)),
+                                })
+        except Exception:
+            pass
+
         if matches:
             print(f"✨ 找到 {len(matches)} 个匹配角色/身份 (最多展示前 15 条)：")
             print("-" * 80)
@@ -2787,8 +2829,19 @@ def cmd_search(args):
                 print(f"  {idx}. 👥 \033[36m{m['display_name']}\033[0m (key: \033[33m{m['key']}\033[0m)")
                 print(f"     💡 档位: {m['tiers_summary']}")
             print("-" * 80)
-        else:
-            print("❌ 未在角色库中找到匹配角色")
+
+        if celeb_matches:
+            print(f"🌟 找到 {len(celeb_matches)} 个匹配明星 (最多展示前 15 条)：")
+            print("-" * 80)
+            for idx, m in enumerate(celeb_matches[:15], 1):
+                status = " \033[31m[已禁用]\033[0m" if m["disabled"] else ""
+                pools = "/".join(m["pools"])
+                print(f"  {idx}. 🌟 \033[36m{m['name']}\033[0m{status} (LoRA: \033[33m{m['lora_key']}\033[0m · 池: {pools})")
+                print(f"     💡 触发词: {m['trigger']}")
+            print("-" * 80)
+
+        if not matches and not celeb_matches:
+            print("❌ 未在角色库/明星库中找到匹配角色")
             print("💡 库外角色：原词直接 --person 即可，不必搜到才传。")
         print()
 

@@ -317,7 +317,7 @@ async function loadSettings() {
       const defaultWfSelect = document.getElementById("settings-default-workflow");
       if (defaultWfSelect) {
         const aliases = state.settings.workflows_aliases || {};
-        const val = state.settings.default_workflow || "moody_zib_zit";
+        const val = state.settings.default_workflow || "moody_moss";
         defaultWfSelect.value = aliases[val] || val;
         defaultWfSelect.onchange = () => {
           state.settings.default_workflow = defaultWfSelect.value;
@@ -554,7 +554,7 @@ async function autoSaveSettings() {
     tmp_dir: form.elements["tmp_dir"] ? form.elements["tmp_dir"].value.trim() : (state.settings.tmp_dir || ""),
     cards_dir: form.elements["cards_dir"] ? form.elements["cards_dir"].value.trim() : (state.settings.cards_dir || ""),
 
-    default_workflow: form.elements["default_workflow"] ? form.elements["default_workflow"].value : (state.settings.default_workflow || "moody_zib_zit"),
+    default_workflow: form.elements["default_workflow"] ? form.elements["default_workflow"].value : (state.settings.default_workflow || "moody_moss"),
     scene_cooldown_window: form.elements["scene_cooldown_window"] ? parseInt(form.elements["scene_cooldown_window"].value, 10) || 10 : 10,
     ...collectIndependentLlmSettings(form, state.settings),
     auto_horizontal_for_multi: form.elements["auto_horizontal_for_multi"] ? form.elements["auto_horizontal_for_multi"].checked : true,
@@ -743,7 +743,7 @@ async function loadDocContent(docName) {
 
 function renderWorkflowsList() {
   const workflows = state.settings.workflows || {};
-  const defaultWf = state.settings.default_workflow || "moody_zib_zit";
+  const defaultWf = state.settings.default_workflow || "moody_moss";
   const aliases = state.settings.workflows_aliases || {};
   const normalizedDefault = aliases[defaultWf] || defaultWf;
 

@@ -115,7 +115,7 @@ def add_shared_parsers(sub):
     c_workflow.add_argument(
         "--set",
         default="",
-        help="切换默认工作流：zi / krea / moody_moss（也可写 moody_zib_zit / krea2_turbo）。省略则只查询。",
+        help="切换默认工作流：moss / moss_dual / krea / zi（也可写 moody_moss / moody_moss_dual / krea2_turbo / moody_zit）。省略则只查询。",
     )
     c_rerender = sub.add_parser(
         "rerender",
@@ -175,7 +175,7 @@ search 只确认库内有没有。抽卡把同一词传 create/chain --scene。�
   桥段  --trope 深喉|鱼眼
         深喉：说明、触发词与两档机位；抽卡 --trope 深喉[:机位][:深度]，深度=全插/半插（全入/半入同义）
         鱼眼：--trope 鱼眼
-  角色  --person 护士      只看 Y·V·U·L；抽卡角色仍直接 --person
+  角色  --person 护士      素人只看 Y·V·U·L；--person 张嘉倪 类明星名看 LoRA/池/禁用态；抽卡角色仍直接 --person
   未命中                   原词照传：场景 → manual-custom（fill 必写英文 scene.keywords）；角色直接 --person
 """
     )
@@ -183,7 +183,7 @@ search 只确认库内有没有。抽卡把同一词传 create/chain --scene。�
         "--scene",
         help="地点列出 label；主题词或完整视角词列出对应池。抽卡原词给 create/chain 即整池随机。",
     )
-    c_search.add_argument("--person", help="按关键字搜索角色库/身份库 (如 '护士', '女大学生', 'ol')；仅展示四轴粗标签(Y·V·U·L)，不暴露真实体型文本")
+    c_search.add_argument("--person", help="按关键字搜索素人身份库/明星库 (如 '护士', '女大学生', 'ol', 或明星中文名)；素人仅展示四轴粗标签(Y·V·U·L)，明星展示 LoRA/池/触发词/禁用状态")
     c_search.add_argument("--trope", dest="trope", help="查询特色桥段说明与触发词 (如 '深喉', '鱼眼', '第一人称', '第三人称', '桥段')")
 
     c_resolve = sub.add_parser("resolve", help="resolver 联合解析，输出 fill-ready 字段")

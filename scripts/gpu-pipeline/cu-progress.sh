@@ -38,7 +38,7 @@ echo "============================================"
 # ── 1. ComfyUI 状态 ──
 echo ""
 echo "━━ 1. ComfyUI ━━"
-CU_RESP=$(curl -s --connect-timeout 3 "$CU_API/system_stats" 2>/dev/null || echo '{"error":"offline"}')
+CU_RESP=$(curl -s --connect-timeout 3 --max-time 3 "$CU_API/system_stats" 2>/dev/null || echo '{"error":"offline"}')
 if echo "$CU_RESP" | grep -q '"os"'; then
     RAM_GB=$(echo "$CU_RESP" | py_json_get "round(data['system']['ram_free']/1073741824,1)" || echo '?')
     echo "  ✅ 在线 | 空闲内存: ${RAM_GB}GB"
@@ -49,7 +49,7 @@ fi
 # ── 2. 队列 / GPU ──
 echo ""
 echo "━━ 2. 队列 / GPU ━━"
-Q=$(curl -s "$CU_API/queue" 2>/dev/null || echo '{}')
+Q=$(curl -s --connect-timeout 3 --max-time 3 "$CU_API/queue" 2>/dev/null || echo '{}')
 RUNNING=$(echo "$Q" | py_json_get "len(data.get('queue_running', []))" || echo '?')
 PENDING=$(echo "$Q" | py_json_get "len(data.get('queue_pending', []))" || echo '?')
 echo "  ComfyUI 运行中: ${RUNNING:-?} | ComfyUI 排队: ${PENDING:-?}"
@@ -211,15 +211,20 @@ fi
 
 echo ""
 echo "━━ 6. 孤儿草稿 ━━"
-DRAFT_COUNT=0
-for f in "$CARD_DIR"/*.json; do
-  if [ -f "$f" ]; then
-    STATUS=$(python3 -c "import json; d=json.load(open('$f')); print(d.get('status',''))" 2>/dev/null || echo '')
-    if [ "$STATUS" = "draft" ]; then
-      DRAFT_COUNT=$((DRAFT_COUNT + 1))
-    fi
-  fi
-done
+DRAFT_COUNT=$(python3 -c '
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path()
+n = 0
+if root.is_dir():
+    for f in root.glob("*.json"):
+        try:
+            if json.loads(f.read_text(encoding="utf-8")).get("status") == "draft":
+                n += 1
+        except Exception:
+            pass
+print(n)
+' "${CARD_DIR:-/nonexistent}" 2>/dev/null || echo 0)
 if [ "$DRAFT_COUNT" -gt 0 ]; then
   echo "  ⚠️  $DRAFT_COUNT 张草稿卡未提交"
   echo "     查看: python3 gpu-pipeline/cu-queue.py drafts"

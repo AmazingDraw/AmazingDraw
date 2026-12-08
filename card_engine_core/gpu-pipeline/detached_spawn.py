@@ -45,17 +45,27 @@ def main() -> int:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     cwd = str(Path(args.cwd).expanduser())
 
-    with open(os.devnull, "rb") as devnull, open(log_path, "ab", buffering=0) as logf:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=cwd,
-            env=env,
-            stdin=devnull,
-            stdout=logf,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-            close_fds=True,
+    popen_kwargs: dict = {
+        "cwd": cwd,
+        "env": env,
+        "stdin": None,
+        "stdout": None,
+        "stderr": subprocess.STDOUT,
+        "close_fds": True,
+    }
+    if sys.platform == "win32":
+        popen_kwargs["creationflags"] = (
+            getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         )
+    else:
+        popen_kwargs["start_new_session"] = True
+
+    with open(os.devnull, "rb") as devnull, open(log_path, "ab", buffering=0) as logf:
+        popen_kwargs["stdin"] = devnull
+        popen_kwargs["stdout"] = logf
+        proc = subprocess.Popen(cmd, **popen_kwargs)
 
     if args.pid_file:
         pid_path = Path(args.pid_file).expanduser()

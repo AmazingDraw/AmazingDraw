@@ -50,7 +50,7 @@ python3 card_cli.py mend --card <id> --undo | --history     # 撤销 / 修改记
 ```bash
 python3 card_cli.py create --user-input "可爱风格"
 python3 card_cli.py create --person "女大学生" --scene "校园" --aspect portrait --user-input "高冷风格"
-python3 card_cli.py create --person "护士" --profile nurse-milk --seed 123456 --workflow moody_zib_zit --bundle --user-input "加入宠物元素"
+python3 card_cli.py create --person "护士" --profile nurse-milk --seed 123456 --workflow moody_zit --bundle --user-input "加入宠物元素"
 ```
 
 | 参数 | 说明 |
@@ -120,7 +120,7 @@ python3 card_cli.py direct --prompt "英文prompt" --person "OL" --scene "卧室
 ### 11. 精选 `featured`
 
 ```bash
-python3 card_cli.py featured [--workflow moody_zib_zit] [--width 512 --height 768] [--dry-run]
+python3 card_cli.py featured [--workflow moody_zit] [--width 512 --height 768] [--dry-run]
 ```
 
 > 从 Obsidian `vault/灵感库/` 随机抽取已归档词条旁路渲染。

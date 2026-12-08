@@ -243,7 +243,7 @@ def _load_builtin_workflows_safe() -> dict:
 
 
 def _get_default_workflow_from_builtin() -> str:
-    return _load_builtin_workflows_safe().get("default_workflow", "moody_zib_zit")
+    return _load_builtin_workflows_safe().get("default_workflow", "moody_moss")
 
 
 def _get_aliases_from_builtin() -> dict:

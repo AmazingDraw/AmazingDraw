@@ -75,12 +75,12 @@
 
 工作流元数据采用 **只读基底 + 状态/差异覆盖**：
 
-- **系统只读基底**：`scripts/card-engine/config/workflows.json`（发行包位于 `card_engine_core/native/config/workflows.json`；内置 `moody_zib_zit`、`krea2_turbo`、`moody_moss`、`moody_moss_dual` 的完整节点与参数，随版本升级）。
+- **系统只读基底**：`scripts/card-engine/config/workflows.json`（发行包位于 `card_engine_core/native/config/workflows.json`；内置 `moody_zit`、`krea2_turbo`、`moody_moss`、`moody_moss_dual` 的完整节点与参数，随版本升级）。
 - **用户运行期覆盖**：写在 `~/.amazingdraw/config.json` 的 `default_workflow` / `workflows_aliases` / `workflows`。无需覆写时 `workflows` 为 `{}`。
 
 | 键 | 说明 |
 | :--- | :--- |
-| `default_workflow` | 默认工作流 id（`moody_moss` / `moody_moss_dual` / `krea2_turbo` / `moody_zib_zit`，可用 `card_cli.py workflow --set moss` / `moss_dual` / `krea` / `zi` 切换） |
+| `default_workflow` | 默认工作流 id（`moody_moss` / `moody_moss_dual` / `krea2_turbo` / `moody_zit`，可用 `card_cli.py workflow --set moss` / `moss_dual` / `krea` / `zi` 切换） |
 | `workflows_aliases` | （可选）自定义短名别名；基底已预置 `moss`、`moss_dual`、`krea`、`zi` 等 |
 | `workflows` | （可选）用户自定义工作流或覆写基底项。无需覆写时为空 `{}` |
 | `lock_size_to_workflow` | 卡片尺寸是否跟工作流走，默认 `true`。优先使用工作流自己的 `resolution_presets` |

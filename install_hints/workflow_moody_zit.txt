@@ -1,0 +1,25 @@
+============================================================
+工作流 Moody RealMix ZIT V6（id: moody_zit）模型清单
+============================================================
+工作流文件：Moody_ZIT_双采_12步_CFG1_512x768.json
+放置位置：  $COMFYUI_DIR/workflows/
+
+请把下列模型放到 ComfyUI 的 models/ 对应子目录（缺一不可出图）：
+
+| 用途        | 文件名                          | 放置目录                 | 来源 |
+|-------------|---------------------------------|--------------------------|------|
+| 扩散模型    | MoodyRealMix-zit-v6.safetensors | models/diffusion_models/ | CivitAI · Moody Real Mix (ZIT V6 DPO) |
+| 文本编码器  | qwen_3_4b.safetensors           | models/text_encoders/    | HF · Comfy-Org/Z-Image-Turbo |
+| VAE         | ae.safetensors                  | models/vae/              | HF · Comfy-Org/Z-Image-Turbo |
+
+链接：
+  Moody Real Mix: https://civitai.com/models/621441?modelVersionId=2922447
+  text_encoders:  https://huggingface.co/Comfy-Org/Z-Image-Turbo/tree/main/split_files/text_encoders
+  vae:            https://huggingface.co/Comfy-Org/Z-Image-Turbo/tree/main/split_files/vae
+
+说明：
+  · CLIPLoader type 选 lumina2
+  · 单模型两段采样：12 有效步、CFG 1（512×768 一段 8步 0→6 → bislerp ×1.5 → 二段 10步 4→10 → 768×1152 输出）
+  · 角色 LoRA 子目录：models/loras/girls_like_zi/（可选，抽素人/明星写真用）
+  · 本清单对应 config 里 workflows.moody_zit（含 prompt_nodes 等节点绑定）
+============================================================

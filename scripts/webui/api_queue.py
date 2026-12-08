@@ -61,6 +61,8 @@ def _run_queue_cli(*args: str, timeout: float = 12.0) -> tuple[subprocess.Comple
         [sys.executable, str(_gpu_pipeline_script("cu-queue.py")), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         env=env,
     )
@@ -413,8 +415,10 @@ def cancel_current_render() -> Dict[str, Any]:
             return False
 
     def command_for(pid: int) -> str:
+        if sys.platform == "win32":
+            return ""
         try:
-            return subprocess.check_output(["ps", "-p", str(pid), "-o", "command="], text=True, timeout=2).strip()
+            return subprocess.check_output(["ps", "-p", str(pid), "-o", "command="], text=True, encoding="utf-8", errors="replace", timeout=2).strip()
         except Exception:
             return ""
 
@@ -452,20 +456,26 @@ def cancel_current_render() -> Dict[str, Any]:
             pass
 
     # 4) 进程扫描兜底：必须包含 cu-deliver.sh，防止图片已出但交付仍继续。
-    try:
-        out = subprocess.check_output(["pgrep", "-f", "cu-worker\\.sh|cu-draw-card\\.py|cu-deliver\\.sh"], text=True, timeout=5).strip()
-        for raw in out.splitlines():
-            raw = raw.strip()
-            if raw.isdigit():
-                add_pid(pids, int(raw))
-    except Exception:
-        pass
+    if sys.platform != "win32":
+        try:
+            out = subprocess.check_output(["pgrep", "-f", "cu-worker\\.sh|cu-draw-card\\.py|cu-deliver\\.sh"], text=True, encoding="utf-8", errors="replace", timeout=5).strip()
+            for raw in out.splitlines():
+                raw = raw.strip()
+                if raw.isdigit():
+                    add_pid(pids, int(raw))
+        except Exception:
+            pass
 
+    _sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
     for pid in pids:
         try:
-            pgid = os.getpgid(pid)
-            os.killpg(pgid, signal.SIGTERM)
-            killed.append({"pid": pid, "pgid": pgid, "signal": "TERM"})
+            if hasattr(os, "getpgid") and hasattr(os, "killpg"):
+                pgid = os.getpgid(pid)
+                os.killpg(pgid, signal.SIGTERM)
+                killed.append({"pid": pid, "pgid": pgid, "signal": "TERM"})
+            else:
+                os.kill(pid, signal.SIGTERM)
+                killed.append({"pid": pid, "signal": "TERM"})
         except ProcessLookupError:
             killed.append({"pid": pid, "signal": "missing"})
         except Exception as ex:
@@ -480,11 +490,14 @@ def cancel_current_render() -> Dict[str, Any]:
     survivors = [pid for pid in pids if alive(pid)]
     for pid in survivors:
         try:
-            os.killpg(os.getpgid(pid), signal.SIGKILL)
+            if hasattr(os, "getpgid") and hasattr(os, "killpg"):
+                os.killpg(os.getpgid(pid), _sigkill)
+            else:
+                os.kill(pid, _sigkill)
             killed.append({"pid": pid, "signal": "KILL"})
         except Exception:
             try:
-                os.kill(pid, signal.SIGKILL)
+                os.kill(pid, _sigkill)
                 killed.append({"pid": pid, "signal": "KILL"})
             except Exception as ex:
                 errors.append(f"kill_force_failed:{pid}:{ex}")
@@ -504,7 +517,12 @@ def cancel_current_render() -> Dict[str, Any]:
 
     if should_stop_comfyui:
         try:
-            subprocess.run(["bash", str(_gpu_pipeline_script("comfyui-start.sh")), "stop"], capture_output=True, text=True, timeout=30)
+            try:
+                from amazingdraw_paths import find_bash as _find_bash
+                _bash_bin = _find_bash()
+            except Exception:
+                _bash_bin = "bash"
+            subprocess.run([_bash_bin, str(_gpu_pipeline_script("comfyui-start.sh")), "stop"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             stopped_comfyui = True
         except Exception as ex:
             errors.append(f"comfyui_stop_failed: {ex}")
@@ -640,7 +658,7 @@ def terminate_queue_api():
     import subprocess
     cmd = [sys.executable, str(_gpu_pipeline_script("cu-control.py")), "terminate"]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=40)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
         if res.returncode != 0:
             raise HTTPException(
                 status_code=500,

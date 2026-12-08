@@ -840,7 +840,7 @@ elif [ "$RESUME_STATUS" = "empty" ]; then
         --cwd "${WORKSPACE}" \
         --log "$STOP_LOG" \
         --pid-file "$STOP_PID" \
-        -- bash -lc "sleep ${AUTO_STOP_DELAY}; if [ ! -e '$TMP_DIR/cu-gpu.lock' ] && [ \"\$(python3 '$QUEUE_SCRIPT' status | python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"length\",0))')\" = \"0\" ] && ! pgrep -f 'cu-worker\.sh|cu-draw-card\.py' >/dev/null 2>&1; then bash '$COMFY_STOP_SCRIPT' stop; echo 'AUTO_STOP=done'; else echo 'AUTO_STOP=skipped'; fi" >/dev/null || true
+        -- bash -lc "sleep ${AUTO_STOP_DELAY}; if [ ! -e '$TMP_DIR/cu-gpu.lock' ] && [ \"\$(python3 '$QUEUE_SCRIPT' status | python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"length\",0))')\" = \"0\" ] && { ! command -v pgrep >/dev/null 2>&1 || ! pgrep -f 'cu-worker\.sh|cu-draw-card\.py' >/dev/null 2>&1; }; then bash '$COMFY_STOP_SCRIPT' stop; echo 'AUTO_STOP=done'; else echo 'AUTO_STOP=skipped'; fi" >/dev/null || true
     echo "🧹 已安排 ComfyUI 自动停机检查: $STOP_LOG"
 else
     echo "⚠️ 队列续跑未成功(rc=${RESUME_RC}): $RESUME_RESULT"

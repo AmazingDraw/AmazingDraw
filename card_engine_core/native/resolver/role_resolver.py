@@ -113,10 +113,10 @@ def _read_default_workflow_from_config() -> str:
         if cfg_path.exists():
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
             if isinstance(cfg, dict):
-                return str(cfg.get("default_workflow") or "moody_zib_zit").strip()
+                return str(cfg.get("default_workflow") or "moody_moss").strip()
     except Exception:
         pass
-    return "moody_zib_zit"
+    return "moody_moss"
 
 
 def get_disabled_celebrity_candidates() -> set:

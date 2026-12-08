@@ -2,6 +2,13 @@
 
 发行包版本是 GitHub Releases 的 tag（`v主.次.补`）。四个 zip 文件名仍是平台 × Python（`AmazingDraw-darwin-cp39.zip` 这类），不把版本写进文件名。zip 根有 `VERSION` 和本文件。
 
+## 0.1.27 — 2026-12-08
+
+- 工作流升级：Z-Image 升级为单模型 `moody_zit`
+- 多手拦截：新增单人手部动作过载校验，拦截多手畸变风险
+- 分镜修复：修复分镜初始化配置加载报错（#1）
+- Windows 兼容修复：适配 Windows 原生 Python 队列锁、Git Bash 定位、UTF-8 编码与后台启动（#2）
+
 ## 0.1.26 — 2026-11-29
 
 - 统一升级 Python 3.12：停止构建 3.9 包，精简为 macOS / Windows 两套 `cp312` 包；`install.sh` 支持 macOS 自动补装 Python 3.12

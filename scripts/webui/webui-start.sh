@@ -40,8 +40,10 @@ collect_pids() {
       cat "$WEBUI_PID_FILE" 2>/dev/null || true
       printf '\n'
     fi
-    pgrep -f 'scripts/webui/web_server.py' || true
-    pgrep -f '[w]eb_server.py' || true
+    if command -v pgrep >/dev/null 2>&1; then
+      pgrep -f 'scripts/webui/web_server.py' || true
+      pgrep -f '[w]eb_server.py' || true
+    fi
   } | awk 'NF' | sort -u | tr '\n' ' '
 }
 

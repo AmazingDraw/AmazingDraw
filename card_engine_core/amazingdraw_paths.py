@@ -45,6 +45,62 @@ def amazingdraw_home() -> Path:
     return Path(os.path.expanduser("~")) / ".amazingdraw"
 
 
+def find_bash() -> str:
+    """解析可用的 bash 路径；Windows 下跳过 System32\\bash.exe（WSL 存根），优先返回 Git Bash。"""
+    if sys.platform != "win32":
+        return "bash"
+
+    def _is_wsl_stub(p: str) -> bool:
+        norm = os.path.normpath(p).lower()
+        return norm.endswith("\\windows\\system32\\bash.exe")
+
+    def _valid(p: Optional[str]) -> Optional[str]:
+        if not p:
+            return None
+        cand = p.strip().strip('"')
+        if cand and os.path.isfile(cand) and not _is_wsl_stub(cand):
+            return cand
+        return None
+
+    for env_key in ("AMAZINGDRAW_GIT_BASH", "GIT_BASH"):
+        hit = _valid(os.environ.get(env_key))
+        if hit:
+            return hit
+
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    prog_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+    candidates = [
+        os.path.join(prog_files, "Git", "bin", "bash.exe"),
+        os.path.join(prog_files, "Git", "usr", "bin", "bash.exe"),
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files\Git\usr\bin\bash.exe",
+    ]
+    if local_app:
+        candidates.extend([
+            os.path.join(local_app, "Programs", "Git", "bin", "bash.exe"),
+            os.path.join(local_app, "Programs", "Git", "usr", "bin", "bash.exe"),
+        ])
+
+    git_exe = shutil.which("git")
+    if git_exe:
+        git_root = Path(git_exe).resolve().parent.parent
+        candidates.extend([
+            str(git_root / "bin" / "bash.exe"),
+            str(git_root / "usr" / "bin" / "bash.exe"),
+        ])
+
+    for c in candidates:
+        hit = _valid(c)
+        if hit:
+            return hit
+
+    which_bash = _valid(shutil.which("bash"))
+    if which_bash:
+        return which_bash
+
+    return "bash"
+
+
 def config_file(local_scripts_dir: Optional[Path] = None) -> Path:
     """运行期 config.json 唯一路径：~/.amazingdraw/config.json。
 
