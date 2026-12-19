@@ -11,6 +11,7 @@
 ```bash
 python3 card_cli.py chain --count 3 --user-input "可爱风格"
 python3 card_cli.py chain --count 3 --person "护士" --scene "诊室" --user-input "高冷风格"
+python3 card_cli.py chain --count 3 --person "女警和OL" --scene "SM" --stage Y4,Y2 --user-input "双女反差"
 python3 card_cli.py chain --resume <card_id>            # 自动 render → check → autofix → submit
 python3 card_cli.py chain --resume <card_id> --dry-run  # 仅校验不入 GPU 队列
 ```
@@ -35,7 +36,7 @@ python3 card_cli.py fill --card <id> --phase director|slots|elevation
 ```bash
 python3 card_cli.py mend --card <id> --set slots.clothing --value "xxx" [--dry-run]
 python3 card_cli.py mend --card <id> --get slots.clothing   # 读取字段
-python3 card_cli.py mend --card <id> --reroll-body          # 重抽盲盒体型
+python3 card_cli.py mend --card <id> --reroll-body          # 重抽盲盒体型（多人卡支持 1|2|all 及 --stage）
 python3 card_cli.py mend --card <id> --undo | --history     # 撤销 / 修改记录
 ```
 
@@ -50,12 +51,15 @@ python3 card_cli.py mend --card <id> --undo | --history     # 撤销 / 修改记
 ```bash
 python3 card_cli.py create --user-input "可爱风格"
 python3 card_cli.py create --person "女大学生" --scene "校园" --aspect portrait --user-input "高冷风格"
+python3 card_cli.py create --person "母女" --stage Y5,Y2 --user-input "双女家庭日常"
 python3 card_cli.py create --person "护士" --profile nurse-milk --seed 123456 --workflow moody_zit --bundle --user-input "加入宠物元素"
 ```
 
 | 参数 | 说明 |
 | :--- | :--- |
 | `--user-input` | **必填**。风格/元素等用户补充 |
+| `--person` | 角色身份；多人卡可传关系/组合（如 `母女`/`女医生和护士`/`双女`），1女1男自动收敛为单女盲盒，多女按 `{{BODY:1}}`/`{{BODY:2}}` 托管 |
+| `--stage` | 显式指定年龄阶段 `Y1~Y5`；多人卡支持 `Y5,Y2` 或 `1:Y5,2:Y2`（母女/长晚辈默认 $Y_{\text{长}} > Y_{\text{晚}}$） |
 | `--mode` | `amateur`（默认，开启体型盲盒 `{{BODY}}`）/ `celebrity` |
 | `--bundle` | 扩充词库：不带值按场景扩一圈；带值指定章节（如 `"tattoo:图案速查"`） |
 | `--no-blind` | 关闭体型盲盒，退回明文 `slots.body_shape` |
@@ -216,7 +220,7 @@ python3 scripts/card-engine/card_cli.py storyboard show --id <sb_id> [--json]
 
 **分镜约束**：
 - **禁止套用连抽的「中途不停问」**：`plan` 输出 `NEXT=WAIT_USER_CONFIRM` 后必须停步展示确认表。
-- **景别硬校验**：相邻两格 `shot_scale` 不得相同，整组至少覆盖两类景别（远全 / 中 / 近特）。
+- **景别硬校验**：禁止连续三镜 `shot_scale` 相同（允许相邻两镜相同），整组至少覆盖两类景别（远全 / 中 / 近特）。
 - **Plan ↔ Fill 对齐**：`run` 强校验每格 `exposure_mode` 与确认表一致；预检失败自动清理半成品卡并零提交。
 
 ### 18. ComfyUI 维护

@@ -293,7 +293,7 @@
         "secondTabWidth": 65
       },
       "widgets_values": [
-        "Moody-Krea-Mix-fp8.safetensors",
+        "Moody-Krea-Mix-v3-fp8.safetensors",
         "default"
       ],
       "color": "#223",

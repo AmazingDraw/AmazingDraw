@@ -27,7 +27,7 @@ if ! _has_py312_fastapi "$PYTHON_BIN"; then
 fi
 
 if [ -f "$CONFIG_FILE" ]; then
-  WEBUI_PORT=$("$PYTHON_BIN" -c "import json; print(json.load(open('$CONFIG_FILE')).get('webui_port', 8318))")
+  WEBUI_PORT=$("$PYTHON_BIN" -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('webui_port', 8318))" "$CONFIG_FILE")
 fi
 
 health_ok() {

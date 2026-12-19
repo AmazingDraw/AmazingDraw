@@ -32,6 +32,7 @@ from web_server import (
     SCRIPT_DIR,
     load_system_config,
 )
+import amazingdraw_paths
 from card_cli_commands import cmd_progress
 from card_config import TMP_DIR
 from card_io import card_path
@@ -408,11 +409,7 @@ def cancel_current_render() -> Dict[str, Any]:
             pids.append(pid)
 
     def alive(pid: int) -> bool:
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
+        return amazingdraw_paths.pid_alive(pid)
 
     def command_for(pid: int) -> str:
         if sys.platform == "win32":

@@ -51,7 +51,7 @@ fi
 # ═══ 日志落地(调试用,自动轮转保留最近 5 次) ═══
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${CU_CONFIG_FILE:-$(python3 "${SCRIPT_DIR}/../amazingdraw_paths.py" get config_file 2>/dev/null || echo "${SCRIPT_DIR}/../config.json")}"
-TMP_DIR="${CU_WORK_DIR:-$(python3 -c "import json,os; c=json.load(open('${CONFIG_FILE}')); print(os.path.expanduser(c.get('tmp_dir') or '/tmp/cu-card'))")}"
+TMP_DIR="${CU_WORK_DIR:-$(python3 -c "import json, os, sys; c=json.load(open(sys.argv[1], encoding='utf-8')); print(os.path.expanduser(c.get('tmp_dir') or '/tmp/cu-card'))" "$CONFIG_FILE")}"
 WORKSPACE="${CU_WORKSPACE:-$(python3 "${SCRIPT_DIR}/../amazingdraw_paths.py" get workspace)}"
 QUEUE_SCRIPT="${SCRIPT_DIR}/cu-queue.py"
 LOG_DIR="$TMP_DIR"
@@ -72,7 +72,7 @@ CARD_ID="${CARD_ID:-${CU_CARD_ID:-}}"
 LEASE_TOKEN="${LEASE_TOKEN:-${CU_LEASE_TOKEN:-}}"
 WORKFLOW="${WORKFLOW:-${CU_WORKFLOW:-}}"
 REQUESTED_SEED="${REQUESTED_SEED:-${CU_SEED:-}}"
-CHAT_ID=$(python3 -c "import json; print(json.load(open('${CONFIG_FILE}')).get('telegram_chat_id', ''))")
+CHAT_ID=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('telegram_chat_id', ''))" "$CONFIG_FILE")
 GPU_LOCK="${GPU_LOCK:-$TMP_DIR/cu-gpu.lock}"
 FAILED_DIR="$TMP_DIR/failed-delivery"
 SUCCESS_DIR="$TMP_DIR/success-delivery"
@@ -99,8 +99,8 @@ if [ -z "$JOB_ID" ] || [ -z "$LEASE_TOKEN" ]; then
 fi
 
 # ── 2. 读取投递位置选项配置 ──
-DELIVERY_TELEGRAM=$(python3 -c "import json; print('1' if json.load(open('${CONFIG_FILE}')).get('delivery_telegram', True) else '0')")
-DELIVERY_WEBUI=$(python3 -c "import json; print('1' if json.load(open('${CONFIG_FILE}')).get('delivery_webui', True) else '0')")
+DELIVERY_TELEGRAM=$(python3 -c "import json, sys; print('1' if json.load(open(sys.argv[1], encoding='utf-8')).get('delivery_telegram', True) else '0')" "$CONFIG_FILE")
+DELIVERY_WEBUI=$(python3 -c "import json, sys; print('1' if json.load(open(sys.argv[1], encoding='utf-8')).get('delivery_webui', True) else '0')" "$CONFIG_FILE")
 echo "📤 Delivery Options: Telegram=$DELIVERY_TELEGRAM, WebUI=$DELIVERY_WEBUI"
 
 # ── 3. 读 done.json ──
@@ -109,9 +109,9 @@ if [ ! -f "$DONE_FILE" ]; then
     exit 1
 fi
 
-FILE=$(python3 -c "import json,sys; print(json.load(open('$DONE_FILE'))['file'])")
-SEED=$(python3 -c "import json,sys; print(json.load(open('$DONE_FILE'))['seed'])")
-ELAPSED=$(python3 -c "import json,sys; print(json.load(open('$DONE_FILE'))['elapsed_min'])")
+FILE=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8'))['file'])" "$DONE_FILE")
+SEED=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8'))['seed'])" "$DONE_FILE")
+ELAPSED=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8'))['elapsed_min'])" "$DONE_FILE")
 
 echo "📦 File: $FILE"
 echo "🎲 Seed: $SEED"
@@ -122,7 +122,7 @@ FACE_LOCK_SCRIPT="${SCRIPT_DIR}/cu-face-lock.py"
 if [ -n "${CU_FACE_LOCK:-}" ]; then
     AUTO_FACE_LOCK="$CU_FACE_LOCK"
 else
-    AUTO_FACE_LOCK=$(python3 -c "import json; print('1' if json.load(open('${CONFIG_FILE}')).get('auto_face_lock', False) else '0')" 2>/dev/null || echo "0")
+    AUTO_FACE_LOCK=$(python3 -c "import json, sys; print('1' if json.load(open(sys.argv[1], encoding='utf-8')).get('auto_face_lock', False) else '0')" "$CONFIG_FILE" 2>/dev/null || echo "0")
 fi
 if [ "$AUTO_FACE_LOCK" = "1" ] && [ -n "${CARD_ID:-}" ] && [ -f "$FACE_LOCK_SCRIPT" ] && [ -f "$FILE" ]; then
     FACE_LOCK_OUT=$(python3 "$FACE_LOCK_SCRIPT" --card "$CARD_ID" --image "$FILE" 2>/dev/null || true)
@@ -134,12 +134,12 @@ fi
 # ── 5. 重命名为中文标题 + 搬运到归档目录（本地盘 → 外置卷） ──
 # Comfy 输出在本地盘；优先拷到 output_dir_archive。外置盘超时/失败时：
 # 在本地 output 完成同规则中文命名，继续 Telegram/WebUI 投递（绝不阻塞放锁）。
-ARCHIVE_DIR=$(python3 -c "import json, os; print(os.path.expanduser(json.load(open('${CONFIG_FILE}')).get('output_dir_archive', '')))" 2>/dev/null || echo "")
+ARCHIVE_DIR=$(python3 -c "import json, os, sys; print(os.path.expanduser(json.load(open(sys.argv[1], encoding='utf-8')).get('output_dir_archive', '')))" "$CONFIG_FILE" 2>/dev/null || echo "")
 ARCHIVE_CP_TIMEOUT="${ARCHIVE_CP_TIMEOUT:-90}"
 if [ -f "$META_FILE" ]; then
     export FILE META_FILE ARCHIVE_DIR DONE_FILE ARCHIVE_CP_TIMEOUT
     RENAME_RESULT=$(python3 - <<'PY'
-import json, os, re, shutil, signal
+import json, os, re, shutil, signal, threading
 from pathlib import Path
 
 src = Path(os.environ.get("FILE") or "")
@@ -213,11 +213,28 @@ def _on_alarm(signum, frame):
     raise _Timeout("archive_cp_timeout")
 
 if archive_path is not None and archive_path.parent.resolve() != src.parent.resolve():
-    signal.signal(signal.SIGALRM, _on_alarm)
-    signal.alarm(max(5, timeout_s))
+    has_sigalrm = hasattr(signal, "SIGALRM") and hasattr(signal, "alarm")
+    if has_sigalrm:
+        signal.signal(signal.SIGALRM, _on_alarm)
+        signal.alarm(max(5, timeout_s))
     try:
-        shutil.copy2(src, archive_path)
-        signal.alarm(0)
+        if has_sigalrm:
+            shutil.copy2(src, archive_path)
+            signal.alarm(0)
+        else:
+            copy_err = []
+            def _do_copy():
+                try:
+                    shutil.copy2(src, archive_path)
+                except Exception as exc:
+                    copy_err.append(exc)
+            t = threading.Thread(target=_do_copy, daemon=True)
+            t.start()
+            t.join(timeout=max(5, timeout_s))
+            if t.is_alive():
+                raise _Timeout("archive_cp_timeout")
+            if copy_err:
+                raise copy_err[0]
         if archive_path.is_file() and archive_path.stat().st_size == src.stat().st_size:
             src.unlink(missing_ok=True)
             final = archive_path
@@ -227,14 +244,16 @@ if archive_path is not None and archive_path.parent.resolve() != src.parent.reso
             archive_path.unlink(missing_ok=True)
             msg = "archive copy size mismatch, fallback local rename"
     except _Timeout:
-        signal.alarm(0)
+        if has_sigalrm:
+            signal.alarm(0)
         try:
             archive_path.unlink(missing_ok=True)
         except Exception:
             pass
         msg = f"archive copy timeout ({timeout_s}s), fallback local rename"
     except Exception as e:
-        signal.alarm(0)
+        if has_sigalrm:
+            signal.alarm(0)
         try:
             archive_path.unlink(missing_ok=True)
         except Exception:
@@ -290,23 +309,25 @@ fi
 # ── 6. 获取 Bot Token ──
 # 优先级：config.json 的 telegram_bot_token → 环境变量 TELEGRAM_BOT_TOKEN
 # （api_queue.py 的 _telegram_token_configured 保持同一顺序；不读 .bot_tokens）
-BOT_TOKEN=$(python3 -c "import json; print(str(json.load(open('${CONFIG_FILE}')).get('telegram_bot_token') or '').strip())" 2>/dev/null || echo "")
-if [ -z "$BOT_TOKEN" ]; then
-    BOT_TOKEN=$(printf '%s' "${TELEGRAM_BOT_TOKEN:-}" | tr -d '[:space:]')
-fi
-if [ -z "$BOT_TOKEN" ]; then
-    echo "❌ Bot token not found: set telegram_bot_token in config.json, or export TELEGRAM_BOT_TOKEN (see doc/webui/CONFIG_GUIDE.md)" >&2
-    exit 1
-fi
-if ! printf '%s' "$BOT_TOKEN" | grep -Eq '^[0-9]+:[A-Za-z0-9_-]{20,}$'; then
-    echo "❌ Invalid Telegram bot token (looks like placeholder/test value)" >&2
-    exit 1
+BOT_TOKEN=""
+if [ "${DELIVERY_TELEGRAM:-1}" = "1" ]; then
+    BOT_TOKEN=$(python3 -c "import json, sys; print(str(json.load(open(sys.argv[1], encoding='utf-8')).get('telegram_bot_token') or '').strip())" "$CONFIG_FILE" 2>/dev/null || echo "")
+    if [ -z "$BOT_TOKEN" ]; then
+        BOT_TOKEN=$(printf '%s' "${TELEGRAM_BOT_TOKEN:-}" | tr -d '[:space:]')
+    fi
+    if [ -z "$BOT_TOKEN" ]; then
+        echo "❌ Bot token not found: set telegram_bot_token in config.json, or export TELEGRAM_BOT_TOKEN (see doc/webui/CONFIG_GUIDE.md)" >&2
+        exit 1
+    elif ! printf '%s' "$BOT_TOKEN" | grep -Eq '^[0-9]+:[A-Za-z0-9_-]{20,}$'; then
+        echo "❌ Invalid Telegram bot token (looks like placeholder/test value)" >&2
+        exit 1
+    fi
 fi
 
 # ── 7. 组装 Caption(保留标题 + 引用 + Seed) ──
 if [ -f "$META_FILE" ]; then
     CAPTION=$(python3 -c "
-import json, re
+import json, re, sys
 
 def convert_markdown_tables_to_lists(text):
     lines = (text or '').splitlines()
@@ -393,28 +414,28 @@ def normalize_caption(raw_caption, seed, elapsed, group_url=''):
 
 config = {}
 try:
-    with open('${CONFIG_FILE}', encoding='utf-8') as cf:
+    with open(sys.argv[1], encoding='utf-8') as cf:
         config = json.load(cf)
 except Exception:
     pass
 group_url = str(config.get('telegram_group_url') or '').strip()
 
-with open('$META_FILE') as f:
+with open(sys.argv[2], encoding='utf-8') as f:
     meta = json.load(f)
-print(normalize_caption(meta.get('caption', ''), $SEED, $ELAPSED, group_url))
-")
+print(normalize_caption(meta.get('caption', ''), sys.argv[3], sys.argv[4], group_url))
+" "$CONFIG_FILE" "$META_FILE" "$SEED" "$ELAPSED")
     REPLY_ID=$(python3 -c "
-import json,sys
+import json, sys
 try:
-    meta = json.load(open('$META_FILE'))
+    meta = json.load(open(sys.argv[1], encoding='utf-8'))
     rid = meta.get('reply_id', '')
     rid = '' if rid is None else str(rid).strip()
     print('' if rid.lower() in ('', 'none', 'null') else rid)
 except:
     print('')
-" 2>/dev/null)
+" "$META_FILE" 2>/dev/null)
 else
-    GROUP_URL=$(python3 -c "import json; print(json.load(open('${CONFIG_FILE}')).get('telegram_group_url', '').strip())" 2>/dev/null || echo "")
+    GROUP_URL=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('telegram_group_url', '').strip())" "$CONFIG_FILE" 2>/dev/null || echo "")
     if [ -n "$GROUP_URL" ]; then
         SEED_DISPLAY="<a href=\"${GROUP_URL}\">${SEED}</a>"
     else

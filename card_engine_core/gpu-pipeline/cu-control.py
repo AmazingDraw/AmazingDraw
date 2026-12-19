@@ -137,11 +137,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
+    return amazingdraw_paths.pid_alive(pid)
 
 
 def read_text(path: Path) -> str:
@@ -367,6 +363,31 @@ def read_runtime_state() -> dict:
     return safe_json(str(RUNTIME_STATE)) if RUNTIME_STATE.exists() else {}
 
 
+def _effective_sampler_steps(node: dict) -> int:
+    """计算采样节点实际有效步数（KSamplerAdvanced 按 min(end_at_step, steps) - start_at_step 扣除）。"""
+    inputs = node.get('inputs') if isinstance(node, dict) else None
+    if not isinstance(inputs, dict):
+        return 0
+    try:
+        steps = int(inputs.get('steps', 0) or 0)
+    except Exception:
+        return 0
+    if steps <= 0:
+        return 0
+    if str(node.get('class_type', '')) == 'KSamplerAdvanced':
+        try:
+            start = max(0, int(inputs.get('start_at_step', 0) or 0))
+        except Exception:
+            start = 0
+        raw_end = inputs.get('end_at_step')
+        try:
+            end = steps if raw_end is None else min(steps, int(raw_end))
+        except Exception:
+            end = steps
+        return max(0, end - start)
+    return steps
+
+
 def comfyui_progress() -> dict:
     try:
         qdata = json.loads(urlopen('http://127.0.0.1:8188/queue', timeout=3).read().decode('utf-8'))
@@ -380,10 +401,7 @@ def comfyui_progress() -> dict:
         sampler_nodes = []
         for node_id, node in prompt.items():
             if isinstance(node, dict) and str(node.get('class_type', '')).startswith('KSampler'):
-                try:
-                    steps = int(node.get('inputs', {}).get('steps', 0) or 0)
-                except Exception:
-                    steps = 0
+                steps = _effective_sampler_steps(node)
                 total_steps += steps
                 sampler_steps[str(node_id)] = steps
                 sampler_nodes.append(str(node_id))

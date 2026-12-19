@@ -13,6 +13,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+_SCRIPTS_ROOT = str(Path(__file__).resolve().parent.parent)
+if _SCRIPTS_ROOT not in sys.path:
+    sys.path.insert(0, _SCRIPTS_ROOT)
+import amazingdraw_paths  # noqa: E402
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Spawn a detached background process")
@@ -54,6 +59,12 @@ def main() -> int:
         "close_fds": True,
     }
     if sys.platform == "win32":
+        if cmd and cmd[0].lower().endswith(".sh"):
+            bash_bin = amazingdraw_paths.find_bash()
+            cmd = [bash_bin, *cmd]
+        env.setdefault("PYTHONUTF8", "1")
+        env.setdefault("PYTHONIOENCODING", "utf-8")
+        popen_kwargs["env"] = env
         popen_kwargs["creationflags"] = (
             getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)

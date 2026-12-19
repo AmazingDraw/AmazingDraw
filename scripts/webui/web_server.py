@@ -431,8 +431,7 @@ def safe_write_config(file_path: Path, content: str, max_backups: int = 9):
             try:
                 lock_fd = open(lock_path, "a+", encoding="utf-8")
                 try:
-                    import fcntl
-                    fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX)
+                    amazingdraw_paths.lock_file_exclusive(lock_fd)
                 except Exception:
                     pass
 
@@ -478,8 +477,7 @@ def safe_write_config(file_path: Path, content: str, max_backups: int = 9):
             finally:
                 if lock_fd is not None:
                     try:
-                        import fcntl
-                        fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
+                        amazingdraw_paths.unlock_file(lock_fd)
                     except Exception:
                         pass
                     try:

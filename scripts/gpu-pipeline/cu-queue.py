@@ -1247,11 +1247,7 @@ def ps_command(pid: int) -> str:
 
 
 def pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
+    return amazingdraw_paths.pid_alive(pid)
 
 
 def parse_worker_args(command: str) -> dict:
@@ -2009,11 +2005,27 @@ def cmd_health():
                             if len(txt) > 10:
                                 prompt_preview = txt[:60]
                                 break
-                    # 找 KSampler 参数
+                    # 找 KSampler 参数（KSamplerAdvanced 按实际有效步数计算）
                     steps_list = []
                     for nid, node in pdata.items():
                         if isinstance(node, dict) and node.get("class_type","").startswith("KSampler"):
-                            steps_list.append(node.get("inputs",{}).get("steps",0))
+                            inp = node.get("inputs") or {}
+                            try:
+                                s = int(inp.get("steps", 0) or 0)
+                            except Exception:
+                                s = 0
+                            if s > 0 and node.get("class_type") == "KSamplerAdvanced":
+                                try:
+                                    st = max(0, int(inp.get("start_at_step", 0) or 0))
+                                except Exception:
+                                    st = 0
+                                raw_end = inp.get("end_at_step")
+                                try:
+                                    en = s if raw_end is None else min(s, int(raw_end))
+                                except Exception:
+                                    en = s
+                                s = max(0, en - st)
+                            steps_list.append(s)
                     total_steps = sum(steps_list) if steps_list else 18  # 默认估计
                     # 估算剩余：与 cu-submit 相同，取最近成功交付均时（无记录则不伪造固定分钟）
                     elapsed_m = age / 60

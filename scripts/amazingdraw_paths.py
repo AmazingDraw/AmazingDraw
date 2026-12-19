@@ -101,6 +101,93 @@ def find_bash() -> str:
     return "bash"
 
 
+def pid_alive(pid: int) -> bool:
+    """跨平台进程存活探测。
+
+    POSIX 使用 os.kill(pid, 0)；Windows 下严禁调用 os.kill(pid, 0)（其底层会走
+    TerminateProcess 直接杀死目标进程），改用 kernel32 OpenProcess + GetExitCodeProcess。
+    """
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid_int <= 0:
+        return False
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            ERROR_ACCESS_DENIED = 5
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid_int)
+            if not handle:
+                return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+            try:
+                exit_code = wintypes.DWORD()
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                    return False
+                return exit_code.value == STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return False
+
+    try:
+        os.kill(pid_int, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def lock_file_exclusive(handle, nonblocking: bool = False) -> None:
+    """跨平台排他文件锁（POSIX fcntl.flock；Windows msvcrt.locking）。"""
+    if sys.platform != "win32":
+        import fcntl
+
+        flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if nonblocking else 0)
+        fcntl.flock(handle.fileno(), flags)
+        return
+
+    import msvcrt  # type: ignore[import-not-found]
+
+    try:
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write("\0")
+            handle.flush()
+        handle.seek(0)
+        mode = msvcrt.LK_NBLCK if nonblocking else msvcrt.LK_LOCK
+        msvcrt.locking(handle.fileno(), mode, 1)
+    except (OSError, PermissionError) as exc:
+        if nonblocking:
+            raise BlockingIOError(str(exc)) from exc
+        raise
+
+
+def unlock_file(handle) -> None:
+    """跨平台释放文件锁。"""
+    if sys.platform != "win32":
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        return
+
+    import msvcrt  # type: ignore[import-not-found]
+
+    try:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+
+
 def config_file(local_scripts_dir: Optional[Path] = None) -> Path:
     """运行期 config.json 唯一路径：~/.amazingdraw/config.json。
 

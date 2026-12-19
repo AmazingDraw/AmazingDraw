@@ -333,7 +333,7 @@ def add_single_parsers(sub):
     )
     c_create.add_argument("--mode", choices=["celebrity", "amateur"], default="amateur", help="默认为素人模式 amateur，没有明确要求禁止使用 celebrity 明星模式")
     c_create.add_argument("--scene", help=SCENE_ARG_HELP)
-    c_create.add_argument("--person", help="指定人物：明星中文名（celebrity 模式）/ 素人库内预设（如 护士/OL/女大学生/孕妇）/ 库外自由身份（如 暗房冲洗师/机车女/茶道师，原样传入即可，引擎自动走自由体型盲盒）。注意：严禁使用通用词「素人」，必须具体到职业/身份。")
+    c_create.add_argument("--person", help="指定人物：明星中文名（celebrity 模式）/ 素人库内预设（如 护士/OL/女大学生/孕妇）/ 库外自由身份（如 暗房冲洗师/机车女/茶道师，原样传入即可，引擎自动走自由体型盲盒）；多人卡可直接传关系或组合（如 母女/姐妹/女医生和护士/双女），或由 --user-input 自动解析（1女1男自动收敛为单女盲盒，多女按 {{BODY:1}}/{{BODY:2}} 托管）。注意：严禁使用通用词「素人」，必须具体到职业/身份。")
     c_create.add_argument("--workflow", help="指定 workflow config")
     c_create.add_argument("--size", help="画幅，如 768x1024（优先级高于 --aspect）")
     c_create.add_argument("--aspect", choices=["portrait", "landscape", "square"], help=aspect_help)
@@ -343,7 +343,7 @@ def add_single_parsers(sub):
     c_create.add_argument("--bundle", nargs="?", const="auto", default=None, metavar="SECTIONS", help="覆盖场景自动词库。默认按场景标签自动挂 1 条可选提示词。不带值：按当前场景扩一圈相关章节；带值：同 template_bundle.py --sections")
     c_create.add_argument("--no-bundle", action="store_true", dest="no_bundle", help="关闭场景自动词库（也不加载 --bundle）")
     c_create.add_argument("--no-blind", action="store_true", help="关闭体型盲盒（降级为传统明文 slots.body_shape）")
-    c_create.add_argument("--stage", dest="stage", help="显式指定角色阶段 Y1~Y5（多人卡支持逗号分隔如 'Y5,Y2'）")
+    c_create.add_argument("--stage", dest="stage", help="显式指定角色阶段 Y1~Y5（多人卡支持逗号分隔如 'Y5,Y2' 或键值 '1:Y5,2:Y2'）")
     c_create.add_argument(
         "--trope",
         dest="trope",
@@ -356,6 +356,7 @@ def add_single_parsers(sub):
     FILL_EPILOG = """
 📦 体型盲盒规则（默认开启）：
   - 素人卡（单人与多人）默认启用四轴体型盲盒：slots.body_shape 由引擎托管为占位符（单人 "{{BODY}}"、多人 "{{BODY:1}}" 等）；躯体体型、胸型尺寸、私密特征与基础肤色均由引擎自动填充，AI 仅需参考骨架/模板中的四轴档位（阶段 Y · 身材 V · 奶量 U · 私密 L）专注构思其他槽位。
+  - 多人卡要点：1女1男自动收敛为单女盲盒（男伴不占盲盒，直通 pose/clothing）；2女及以上保持 slots.body_shape 占位符原样，并在 slots.pose 用 "TWO GIRLS: (1)...; (2)..." 编号分人并写清空间关系与各人双手位置（母女/长晚辈默认遵守 Y_长 > Y_晚）。
 """
     c_fill = sub.add_parser(
         "fill",
@@ -606,7 +607,7 @@ def add_chain_parsers(sub):
     )
     c_chain.add_argument("--mode", choices=["celebrity", "amateur"], default="amateur", help="模式（默认为素人模式 amateur，没有明确要求禁止使用 celebrity 明星模式）")
     c_chain.add_argument("--scene", help="（可选）" + SCENE_ARG_HELP)
-    c_chain.add_argument("--person", help="指定人物（可选）：明星中文名（celebrity 模式）/ 素人库内预设（如 护士/OL/女大学生/孕妇）/ 库外自由身份（如 暗房冲洗师/机车女/茶道师，原样传入即可，引擎自动走自由体型盲盒）。注意：严禁使用通用词「素人」，必须具体到职业/身份。")
+    c_chain.add_argument("--person", help="指定人物（可选）：明星中文名（celebrity 模式）/ 素人库内预设（如 护士/OL/女大学生/孕妇）/ 库外自由身份（如 暗房冲洗师/机车女/茶道师，原样传入即可，引擎自动走自由体型盲盒）；多人卡可直接传关系或组合（如 母女/姐妹/女医生和护士/双女），或由 --user-input 自动解析（1女1男自动收敛为单女盲盒，多女按 {{BODY:1}}/{{BODY:2}} 托管）。注意：严禁使用通用词「素人」，必须具体到职业/身份。")
     c_chain.add_argument("--profile", default="default", help="指定体型预设（可选，见 amateurs.json profiles，如 nurse-milk / college-sweet；默认根据身份或体型偏好自动匹配，未指定才在该身份组内随机）")
     c_chain.add_argument("--count", type=int, default=1, help="创建卡数量（默认模式）")
     c_chain.add_argument("--resume", metavar="CARD_ID", help="已 fill 的卡 ID，直接走 render→check→autofix→submit")
@@ -616,7 +617,7 @@ def add_chain_parsers(sub):
     c_chain.add_argument("--bundle", nargs="?", const="auto", default=None, metavar="SECTIONS", help="覆盖场景自动词库。默认按场景标签自动挂 1 条可选提示词。不带值：按当前场景扩一圈相关章节；带值：同 template_bundle.py --sections")
     c_chain.add_argument("--no-bundle", action="store_true", dest="no_bundle", help="关闭场景自动词库")
     c_chain.add_argument("--no-blind", action="store_true", help="关闭体型盲盒（降级为传统明文 slots.body_shape）")
-    c_chain.add_argument("--stage", dest="stage", help="显式指定角色阶段 Y1~Y5（多人卡支持逗号分隔如 'Y5,Y2'）")
+    c_chain.add_argument("--stage", dest="stage", help="显式指定角色阶段 Y1~Y5（多人卡支持逗号分隔如 'Y5,Y2' 或键值 '1:Y5,2:Y2'）")
     c_chain.add_argument(
         "--trope",
         dest="trope",
@@ -747,6 +748,7 @@ def build_parser(command_set, description):
 
   ⭐ [AI 契约] 主人未指定特定模式时，AI 应默认执行①批量连抽模式（chain 流程）。
   ⭐ [角色理解] 用户提及的任何角色（明星中文名、库内预设身份或库外角色如「暗房冲洗师」「机车女」），AI 均直接作为 --person 传入，无需查库，引擎全自动识别并托管体型盲盒。
+  ⭐ [多人卡] --person 传关系/组合（如 "母女" / "女医生和护士" / "双女"）或在 --user-input 写明人数即自动解析：1女1男收敛为单女盲盒，多女托管 {{BODY:1}}/{{BODY:2}}（母女自动满足 Y_长 > Y_晚）；支持 --stage Y5,Y2（或 1:Y5,2:Y2）与 mend --reroll-body 1|2|all。
 
   ① 批量连抽模式 (Chain Batch Mode):
     $ python3 card_cli.py chain --count <数量> --user-input "<用户原始要求>"

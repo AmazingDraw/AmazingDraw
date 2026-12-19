@@ -43,13 +43,16 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" || "${1:-}" == "help" ]]; then
     show_help
 fi
 
+export PYTHONUTF8="${PYTHONUTF8:-1}"
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CONFIG_FILE="${CU_CONFIG_FILE:-$(python3 "${SCRIPT_DIR}/../amazingdraw_paths.py" get config_file 2>/dev/null || echo "${SCRIPT_DIR}/../config.json")}"
 WORKSPACE="${CU_WORKSPACE:-$(python3 "${SCRIPT_DIR}/../amazingdraw_paths.py" get workspace)}"
 # 卡片目录：与 cu-queue 一致（CU_CARDS_DIR 覆盖 > config.cards_dir > ~/.amazingdraw/cards）
 CARDS_DIR_RESOLVED="${CU_CARDS_DIR:-$(python3 "${SCRIPT_DIR}/../amazingdraw_paths.py" get cards_dir)}"
 START_EPOCH="$(date +%s)"
-WORK_DIR="${CU_WORK_DIR:-$(python3 -c "import json, os; print(os.path.expanduser(json.load(open('${CONFIG_FILE}')).get('tmp_dir') or '/tmp/cu-card'))")}"
+WORK_DIR="${CU_WORK_DIR:-$(python3 -c "import json, os, sys; print(os.path.expanduser(json.load(open(sys.argv[1], encoding='utf-8')).get('tmp_dir') or '/tmp/cu-card'))" "$CONFIG_FILE")}"
 RUNTIME_FILE="$WORK_DIR/cu-runtime.json"
 QUEUE_SCRIPT="$SCRIPT_DIR/cu-queue.py"
 
