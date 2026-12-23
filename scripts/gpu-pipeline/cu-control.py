@@ -84,6 +84,24 @@ def _cfg_path(key: str, default: str) -> Path:
     return Path(os.path.expanduser(str(raw))).resolve()
 
 
+def _comfy_http_base() -> str:
+    raw = str(_load_config().get("comfyui_host") or "http://127.0.0.1:8188").strip().rstrip("/")
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    return raw
+
+
+def _comfy_ws_url(client_id: str = "cu-draw-card") -> str:
+    base = _comfy_http_base()
+    if base.startswith("https://"):
+        ws_base = "wss://" + base[len("https://"):]
+    elif base.startswith("http://"):
+        ws_base = "ws://" + base[len("http://"):]
+    else:
+        ws_base = "ws://" + base
+    return f"{ws_base}/ws?clientId={client_id}"
+
+
 WORK_DIR = Path(os.path.expanduser(os.environ.get("CU_WORK_DIR") or str(
     _cfg_path("tmp_dir", "/tmp/cu-card")
 ))).resolve()
@@ -247,7 +265,7 @@ def queue_items(status: Optional[dict] = None) -> list[dict]:
 
 def comfy_queue_counts() -> dict:
     try:
-        qdata = json.loads(urlopen('http://127.0.0.1:8188/queue', timeout=3).read().decode('utf-8'))
+        qdata = json.loads(urlopen(f'{_comfy_http_base()}/queue', timeout=3).read().decode('utf-8'))
         running = qdata.get('queue_running') or []
         pending = qdata.get('queue_pending') or []
         return {
@@ -390,7 +408,7 @@ def _effective_sampler_steps(node: dict) -> int:
 
 def comfyui_progress() -> dict:
     try:
-        qdata = json.loads(urlopen('http://127.0.0.1:8188/queue', timeout=3).read().decode('utf-8'))
+        qdata = json.loads(urlopen(f'{_comfy_http_base()}/queue', timeout=3).read().decode('utf-8'))
         running = qdata.get('queue_running') or []
         if not running:
             return {}
@@ -419,7 +437,7 @@ def comfyui_progress() -> dict:
 async def _ws_live_progress(prompt_id: str) -> dict:
     if not websockets or not prompt_id:
         return {}
-    uri = 'ws://127.0.0.1:8188/ws?clientId=cu-draw-card'
+    uri = _comfy_ws_url('cu-draw-card')
     result = {}
     async with websockets.connect(uri, open_timeout=2, close_timeout=1) as ws:
         for _ in range(8):

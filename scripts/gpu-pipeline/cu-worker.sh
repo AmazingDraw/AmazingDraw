@@ -94,7 +94,7 @@ fi
 
 write_runtime() {
     local STAGE="$1"
-    python3 - <<PY
+    RUNTIME_FILE="$RUNTIME_FILE" STAGE="$STAGE" python3 - <<'PY'
 import json, os, time
 from pathlib import Path
 runtime = {
@@ -102,7 +102,7 @@ runtime = {
     'job_id': os.environ.get('JOB_ID', ''),
     'card_id': os.environ.get('CARD_ID', ''),
     'lease_token': os.environ.get('LEASE_TOKEN', ''),
-    'stage': '$STAGE',
+    'stage': os.environ.get('STAGE', ''),
     'start_epoch': int(os.environ.get('CU_START_EPOCH', '0') or 0),
     'prompt_file': os.environ.get('PROMPT_FILE', ''),
     'meta_file': os.environ.get('META_FILE', ''),
@@ -125,7 +125,7 @@ if meta_path and Path(meta_path).exists():
         'scene': meta.get('scene', ''),
         'theme': meta.get('theme', ''),
     }
-Path('$RUNTIME_FILE').write_text(json.dumps(runtime, ensure_ascii=False, indent=2), encoding='utf-8')
+Path(os.environ['RUNTIME_FILE']).write_text(json.dumps(runtime, ensure_ascii=False, indent=2), encoding='utf-8')
 PY
 }
 
@@ -339,14 +339,14 @@ fi
 # ── 渲染失败：把卡状态标记为 failed，避免「看似已提交实际未渲染」──
 if [ -n "${META_FILE:-}" ] && [ -f "$META_FILE" ]; then
     python3 -c "
-import json, os
+import json, os, sys
 from pathlib import Path
-meta_path = '$META_FILE'
+meta_path = sys.argv[1]
 try:
     meta = json.load(open(meta_path, encoding='utf-8'))
     card_id = meta.get('card_id')
     if card_id:
-        card_file = Path(r'$CARDS_DIR_RESOLVED') / f'{card_id}.json'
+        card_file = Path(sys.argv[2]) / f'{card_id}.json'
         if card_file.exists():
             card = json.load(open(card_file, encoding='utf-8'))
             card['status'] = 'failed'
@@ -361,7 +361,7 @@ try:
             print(f'✅ 卡片 {card_id} 状态已标记为 failed')
 except Exception as e:
     print(f'❌ 标记卡状态失败: {e}')
-" || true
+" "$META_FILE" "$CARDS_DIR_RESOLVED" || true
 fi
 
 # ── 自愈：释放锁 + 重启 ComfyUI + 续跑队列 ──

@@ -2,9 +2,14 @@
 
 发行包版本是 GitHub Releases 的 tag（`v主.次.补`）。四个 zip 文件名仍是平台 × Python（`AmazingDraw-darwin-cp39.zip` 这类），不把版本写进文件名。zip 根有 `VERSION` 和本文件。
 
+## 0.1.29 — 2026-12-23
+
+- **远程 ComfyUI 主机支持**：修复 `comfyui-start.sh` 仅读取端口而硬编码 `127.0.0.1` 的问题，完整支持远程 `comfyui_host` 探测与跳过本地启动；同步修复进度控制脚本硬编码本机地址的问题。
+- **Windows 虚拟环境自动识别**：`comfyui-start.sh` 启动本地 ComfyUI 时自动兼容 `.venv/Scripts/python.exe` 与 `.venv/bin/python`。
+- **Worker 内联路径转义修复**：将 `cu-worker.sh` 内联 Python 中的运行态与元数据路径全部改走环境变量与命令行参数传递，消除 Windows 反斜杠路径触发的 `unicodeescape` 语法报错。
+
 ## 0.1.28 — 2026-12-20
 
-- ### Windows 原生环境兼容性修复
 - **队列进程存活探测**：修复 Windows 下进程存活检查误终止后台进程的问题，消除批量出图时的队列租约误回收与任务中断。
 - **Shell 脚本路径与编码**：全量清理启动与交付脚本中的路径拼接转义问题，修复 Windows 反斜杠路径导致 WebUI 启动及配置读取报错。
 - **后台进程拉起与文件锁**：支持 Windows 下自动通过 Git Bash 拉起后台工作脚本；补齐 WebUI 配置写入的跨平台文件锁兼容。

@@ -6,28 +6,63 @@ CONFIG_FILE="${CU_CONFIG_FILE:-$(python3 "${_START_SCRIPTS_DIR}/amazingdraw_path
 
 # 默认值
 COMFYUI_DIR="$HOME/ComfyUI"
+COMFY_URL="http://127.0.0.1:8188"
+COMFY_HOST="127.0.0.1"
 COMFY_PORT="8188"
+COMFY_IS_LOCAL="1"
 OUTPUT_DIR="$HOME/Downloads/draw_things"
 WORKSPACE="$HOME/.amazingdraw"
 
 # 如果存在 config.json，用 python 轻量提取
 if [ -f "$CONFIG_FILE" ]; then
   COMFYUI_DIR=$(python3 -c "import json, os, sys; print(os.path.expanduser(json.load(open(sys.argv[1], encoding='utf-8')).get('comfyui_dir', os.path.expanduser('~/ComfyUI'))))" "$CONFIG_FILE")
-  COMFY_PORT=$(python3 -c "import json, sys, urllib.parse; u=json.load(open(sys.argv[1], encoding='utf-8')).get('comfyui_host', 'http://127.0.0.1:8188'); u_parsed=urllib.parse.urlparse(u); print(u_parsed.port if u_parsed.port else 8188)" "$CONFIG_FILE")
+  eval "$(python3 -c "
+import json, shlex, sys, urllib.parse
+raw = str(json.load(open(sys.argv[1], encoding='utf-8')).get('comfyui_host') or 'http://127.0.0.1:8188').strip()
+if '://' not in raw:
+    raw = 'http://' + raw
+p = urllib.parse.urlparse(raw)
+scheme = p.scheme or 'http'
+host = p.hostname or '127.0.0.1'
+port = p.port or (443 if scheme == 'https' else 8188)
+netloc = f'[{host}]:{port}' if ':' in host else f'{host}:{port}'
+url = f'{scheme}://{netloc}'
+is_local = '1' if host.lower() in ('127.0.0.1', 'localhost', '::1', '0.0.0.0') else '0'
+print(f'COMFY_URL={shlex.quote(url)}')
+print(f'COMFY_HOST={shlex.quote(host)}')
+print(f'COMFY_PORT={shlex.quote(str(port))}')
+print(f'COMFY_IS_LOCAL={shlex.quote(is_local)}')
+" "$CONFIG_FILE")"
   OUTPUT_DIR=$(python3 -c "import json, os, sys; print(os.path.expanduser(json.load(open(sys.argv[1], encoding='utf-8')).get('output_dir', '~/Downloads/draw_things')))" "$CONFIG_FILE")
   WORKSPACE=$(python3 "$(cd "$(dirname "$0")/.." && pwd)/amazingdraw_paths.py" get workspace)
 fi
 
 COMFYUI_MAIN="$COMFYUI_DIR/main.py"
-COMFYUI_VENV="$COMFYUI_DIR/.venv/bin/python"
+if [ -f "$COMFYUI_DIR/.venv/Scripts/python.exe" ]; then
+  COMFYUI_VENV="$COMFYUI_DIR/.venv/Scripts/python.exe"
+elif [ -f "$COMFYUI_DIR/.venv/bin/python" ]; then
+  COMFYUI_VENV="$COMFYUI_DIR/.venv/bin/python"
+else
+  COMFYUI_VENV="$(command -v python3 || command -v python || echo "$COMFYUI_DIR/.venv/bin/python")"
+fi
 COMFY_PID_FILE="/tmp/comfyui-headless.pid"
 COMFY_LOG="/tmp/comfyui-headless.log"
 DETACHED_SPAWN="$(cd "$(dirname "$0")" && pwd)/detached_spawn.py"
 
 start_comfyui() {
-  if curl -fsS "http://127.0.0.1:${COMFY_PORT}/system_stats" >/dev/null 2>&1; then
-    echo "✅ ComfyUI 已运行: http://127.0.0.1:${COMFY_PORT}"
+  if curl -fsS "${COMFY_URL}/system_stats" >/dev/null 2>&1; then
+    echo "✅ ComfyUI 已运行: ${COMFY_URL}"
     return 0
+  fi
+
+  if [ "$COMFY_IS_LOCAL" != "1" ]; then
+    echo "❌ 远程 ComfyUI 不可达: ${COMFY_URL}（非本机地址，跳过本地启动）" >&2
+    return 1
+  fi
+
+  local LISTEN_HOST="$COMFY_HOST"
+  if [ "$LISTEN_HOST" = "localhost" ]; then
+    LISTEN_HOST="127.0.0.1"
   fi
 
   echo "🚀 启动 ComfyUI 后端..."
@@ -42,11 +77,11 @@ start_comfyui() {
     --output-directory "$OUTPUT_DIR" \
     --base-directory "$COMFYUI_DIR" \
     --database-url "sqlite:///$COMFYUI_DIR/user/comfyui.db" \
-    --log-stdout --listen 127.0.0.1 --port "$COMFY_PORT" --enable-manager >/dev/null
+    --log-stdout --listen "$LISTEN_HOST" --port "$COMFY_PORT" --enable-manager >/dev/null
 
   for _ in $(seq 1 120); do
-    if curl -fsS "http://127.0.0.1:${COMFY_PORT}/system_stats" >/dev/null 2>&1; then
-      echo "✅ ComfyUI 已启动: http://127.0.0.1:${COMFY_PORT}"
+    if curl -fsS "${COMFY_URL}/system_stats" >/dev/null 2>&1; then
+      echo "✅ ComfyUI 已启动: ${COMFY_URL}"
       return 0
     fi
     sleep 1
@@ -58,6 +93,10 @@ start_comfyui() {
 }
 
 stop_all() {
+  if [ "$COMFY_IS_LOCAL" != "1" ]; then
+    echo "ℹ️ 远程 ComfyUI (${COMFY_URL}) 无法从本机停止"
+    return 0
+  fi
   COMFY_PIDS=$( {
       if [ -f "$COMFY_PID_FILE" ]; then
         cat "$COMFY_PID_FILE" 2>/dev/null || true
@@ -81,7 +120,7 @@ stop_all() {
   kill $COMFY_PIDS 2>/dev/null || true
 
   for _ in $(seq 1 15); do
-    if ! curl -fsS "http://127.0.0.1:${COMFY_PORT}/system_stats" >/dev/null 2>&1; then
+    if ! curl -fsS "${COMFY_URL}/system_stats" >/dev/null 2>&1; then
       STILL_RUNNING=0
       for pid in $COMFY_PIDS; do
         if kill -0 "$pid" 2>/dev/null; then
@@ -106,10 +145,10 @@ stop_all() {
 }
 
 status_all() {
-  if curl -fsS "http://127.0.0.1:${COMFY_PORT}/system_stats" >/dev/null 2>&1; then
-    echo "✅ ComfyUI: http://127.0.0.1:${COMFY_PORT}"
+  if curl -fsS "${COMFY_URL}/system_stats" >/dev/null 2>&1; then
+    echo "✅ ComfyUI: ${COMFY_URL}"
   else
-    echo "ℹ️ ComfyUI 未运行"
+    echo "ℹ️ ComfyUI 未运行 (${COMFY_URL})"
   fi
 }
 
